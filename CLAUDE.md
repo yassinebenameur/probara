@@ -1621,7 +1621,7 @@ or imported groups come back empty. Any other path that creates groups through
   provider settings are retired.
 - The start script refuses any Go except the minor on `go.mod`'s `go` line
   (1.26.x). With a newer local Go, prefix the command:
-  `GOTOOLCHAIN=go1.26.5 make start-all-local` (the `toolchain` line in
+  `GOTOOLCHAIN=go1.26.7 make start-all-local` (the `toolchain` line in
   `go.mod`).
 - Start env config from `.env.example`. If Postgres rejects the `probara`
   credentials after old experiments, `docker compose down -v` deletes the
