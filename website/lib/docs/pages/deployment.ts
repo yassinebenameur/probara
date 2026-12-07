@@ -73,7 +73,7 @@ export const DEPLOYMENT_PAGE: DocPage = {
             'Docker with Compose v2 for PostgreSQL, NATS, migrations, and container workflows.',
             'GNU Make and a Bash-compatible environment for repository scripts. On Windows, use WSL or another environment that can execute the Makefile’s Bash commands.',
             'Git LFS to build the local AI image from source: run `git lfs install` and `git lfs pull --include \'ai-service/artifacts/*/head.safetensors\'` once after cloning. Not needed when a release image is pulled or with `LOCAL_AI_DISABLED=true`.',
-            'Go 1.26.5 for the main monorepo. The local launcher compares the installed major/minor version with the root `go.mod` directive.',
+            'Go 1.26.7 for the main monorepo. The local launcher compares the installed major/minor version with the root `go.mod` directive.',
             'Node.js LTS and npm for the frontend. `scripts/start-ui.sh` can use nvm when it is available.',
             'Helm 3 and `kubectl` for Kubernetes deployment.',
             'A PostgreSQL 16-compatible database and NATS 2.10 with JetStream for production when not using embedded chart dependencies.',

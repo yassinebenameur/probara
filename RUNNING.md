@@ -142,7 +142,7 @@ fewer failing locations show as **Degraded** (amber, no alert).
 ## Requirements
 
 - Docker & Docker Compose v2
-- Go `1.26.5`
+- Go `1.26.7`
 - Git LFS, to build the local AI image from source: `git lfs install && git lfs pull --include 'ai-service/artifacts/*/head.safetensors'` once after cloning (`LOCAL_AI_DISABLED=true` skips local AI)
 - Node.js 20.9 or newer; with nvm, the current LTS release selected by `.nvmrc`
 - Make

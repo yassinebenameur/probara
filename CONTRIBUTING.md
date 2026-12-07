@@ -9,7 +9,7 @@ project's [LICENSE](LICENSE) (AGPL-3.0).
 
 ## Prerequisites
 
-- **Go 1.26.5** — use the toolchain declared by both Go modules
+- **Go 1.26.7** — use the toolchain declared by both Go modules
 - **Node.js LTS** — see `.nvmrc`
 - **Docker + Docker Compose** — provides Postgres, NATS and the local AI
   container for local dev
