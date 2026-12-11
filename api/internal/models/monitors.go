@@ -40,6 +40,8 @@ const (
 	MonitorTypeSMTP             = sharedmodels.MonitorTypeSMTP
 	MonitorTypeIMAP             = sharedmodels.MonitorTypeIMAP
 	MonitorTypePOP3             = sharedmodels.MonitorTypePOP3
+	MonitorTypeSSH              = sharedmodels.MonitorTypeSSH
+	MonitorTypeMSSQL            = sharedmodels.MonitorTypeMSSQL
 )
 
 // MonitorChannelAssignment is one channel in a monitor's custom routing list.

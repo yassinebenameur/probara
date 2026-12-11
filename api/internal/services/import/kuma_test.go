@@ -97,6 +97,11 @@ const kumaBackupFixture = `{
       "interval": 60
     },
     {
+      "id": 15, "name": "Billing SQL Server", "type": "sqlserver", "active": true,
+      "databaseConnectionString": "Server=mssql.internal,1434;Database=billing;User Id=monitor;Password=hunter2;Encrypt=true;TrustServerCertificate=Yes;Connection Timeout=30",
+      "databaseQuery": "SELECT 1", "interval": 60
+    },
+    {
       "id": 14, "name": "Legacy portal", "type": "http", "active": "1",
       "url": "http://legacy.example.com/", "interval": "45",
       "ignoreTls": 1, "expiryNotification": 1, "maxredirects": 0,
@@ -365,6 +370,15 @@ func TestParseKumaExport_TypeMappingTable(t *testing.T) {
 			config: map[string]interface{}{"host": "mx.example.com", "port": 25, "security": "none"},
 		},
 		{
+			name: "Billing SQL Server",
+			want: models.MonitorTypeMSSQL,
+			config: map[string]interface{}{
+				"host": "mssql.internal", "port": 1434, "database": "billing",
+				"username": "monitor", "tls_enabled": true, "tls_skip_verify": true,
+				"query": "SELECT 1",
+			},
+		},
+		{
 			name: "Legacy portal",
 			want: models.MonitorTypeHTTP,
 			config: map[string]interface{}{
@@ -612,7 +626,7 @@ func TestParseKumaExport_SecretsRedacted(t *testing.T) {
 
 	// Database monitors lose their password, so they must land disabled rather
 	// than immediately failing and paging someone.
-	for _, name := range []string{"Main PG", "Session cache", "Profile store", "Orders MySQL"} {
+	for _, name := range []string{"Main PG", "Session cache", "Profile store", "Orders MySQL", "Billing SQL Server"} {
 		row := kumaRowByName(t, preview, name)
 		if row.Fields["enabled"] != false {
 			t.Fatalf("%s should be imported disabled, enabled = %v", name, row.Fields["enabled"])
@@ -936,5 +950,75 @@ func TestKumaSMTPConfig_OpportunisticSTARTTLSWarns(t *testing.T) {
 	}
 	if _, _, reason := kumaSMTPConfig(kumaMonitor{Type: "smtp", Port: 25}); reason != "monitor has no hostname" {
 		t.Fatalf("hostless smtp: reason = %q", reason)
+	}
+}
+
+func TestKumaMSSQLConfig(t *testing.T) {
+	cases := []struct {
+		name   string
+		conn   string
+		query  string
+		want   map[string]interface{}
+		reason string
+	}{
+		{
+			name: "ADO string with defaults",
+			conn: "server=10.0.0.7;user id=probe;password=pw",
+			want: map[string]interface{}{"host": "10.0.0.7", "port": 1433, "username": "probe"},
+		},
+		{
+			name: "ADO synonyms, tcp prefix, quoted values, verified TLS",
+			conn: `Data Source=tcp:sql.example.com,14330;Initial Catalog="orders";UID=probe;PWD=pw;Encrypt=yes;TrustServerCertificate=no`,
+			want: map[string]interface{}{"host": "sql.example.com", "port": 14330, "database": "orders", "username": "probe", "tls_enabled": true},
+		},
+		{
+			name: "trust without encryption is the driver default and adds nothing",
+			conn: "Server=sql.example.com;User Id=probe;Encrypt=false;TrustServerCertificate=true",
+			want: map[string]interface{}{"host": "sql.example.com", "port": 1433, "username": "probe"},
+		},
+		{
+			name:  "sqlserver URI",
+			conn:  "sqlserver://probe:pw@sql.example.com:1500?database=app&encrypt=true",
+			query: "SELECT 1",
+			want:  map[string]interface{}{"host": "sql.example.com", "port": 1500, "database": "app", "username": "probe", "tls_enabled": true, "query": "SELECT 1"},
+		},
+		{name: "named instance", conn: `Server=sql.example.com\SQLEXPRESS;User Id=probe`, reason: "named SQL Server instances"},
+		{name: "named instance URI", conn: "sqlserver://probe@sql.example.com/SQLEXPRESS", reason: "named SQL Server instances"},
+		{name: "no username", conn: "Server=sql.example.com;Integrated Security=true", reason: "require a username"},
+		{name: "Kuma's unfilled template", conn: "Server=<hostname>,<port>;Database=<your database>;User Id=<your user id>;Password=<your password>", reason: "no valid server host"},
+		{name: "bad port", conn: "Server=sql.example.com,99999;User Id=probe", reason: "invalid port"},
+		{name: "no server", conn: "User Id=probe;Password=topsecret", reason: "could not be parsed"},
+		{name: "empty", conn: "", reason: "no database connection string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			config, warnings, reason, disable := kumaMSSQLConfig(kumaMonitor{DatabaseConnectionString: tc.conn, DatabaseQuery: tc.query})
+			if tc.reason != "" {
+				if !strings.Contains(reason, tc.reason) {
+					t.Fatalf("reason = %q, want %q", reason, tc.reason)
+				}
+				if strings.Contains(reason, "pw") || strings.Contains(reason, "topsecret") {
+					t.Fatalf("reason %q echoes the password", reason)
+				}
+				return
+			}
+			if reason != "" {
+				t.Fatalf("skipped: %s", reason)
+			}
+			if !disable || !hasWarning(warnings, "password was not imported") {
+				t.Fatalf("disable = %v, warnings = %v; the password is dropped, so the monitor must land disabled", disable, warnings)
+			}
+			if _, present := config["password"]; present {
+				t.Fatalf("password imported: %v", config)
+			}
+			got, _ := json.Marshal(config)
+			want, _ := json.Marshal(tc.want)
+			if string(got) != string(want) {
+				t.Fatalf("config = %s, want %s", got, want)
+			}
+			if err := validation.DefaultRegistry.Validate(models.MonitorTypeMSSQL, got); err != nil {
+				t.Fatalf("registry rejects %s: %v", got, err)
+			}
+		})
 	}
 }

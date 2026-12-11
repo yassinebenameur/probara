@@ -88,6 +88,8 @@ func NewDefaultRegistry(maxBodySizeBytes int, blockPrivateIPs bool, allowedCIDRs
 	registry.Register(string(models.MonitorTypeSMTP), NewSMTPChecker(blockPrivateIPs, allowedCIDRs))
 	registry.Register(string(models.MonitorTypeIMAP), NewIMAPChecker(blockPrivateIPs, allowedCIDRs))
 	registry.Register(string(models.MonitorTypePOP3), NewPOP3Checker(blockPrivateIPs, allowedCIDRs))
+	registry.Register(string(models.MonitorTypeSSH), NewSSHChecker(blockPrivateIPs, allowedCIDRs))
+	registry.Register(string(models.MonitorTypeMSSQL), NewMSSQLChecker(blockPrivateIPs, allowedCIDRs))
 	registry.Register(models.MonitorTypeMeshProbe, NewMeshChecker(blockPrivateIPs, allowedCIDRs))
 
 	return registry

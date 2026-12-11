@@ -12,7 +12,7 @@ import {
 import { DEFAULT_ALERTING, STORED_ALERTING, assertWire, storedMonitor } from './monitor-form/testing';
 import type { CreateMonitorRequest, Monitor, MonitorConfig } from './types';
 
-// DatabaseForm (redis, postgres, mongodb, rabbitmq, mysql). password,
+// DatabaseForm (redis, postgres, mongodb, rabbitmq, mysql, mssql). password,
 // connection_string and tls_client_key_pem are monitor secrets: the API
 // serves "***", and on a submit absent or "***" keeps the stored value while
 // "" clears it (shared/secrets MergeMonitorConfigSecrets).
@@ -50,11 +50,12 @@ const DEFAULT_PORTS: Record<DatabaseMonitorType, number> = {
   mongodb: 27017,
   rabbitmq: 5672,
   mysql: 3306,
+  mssql: 1433,
 };
 
 for (const type of Object.keys(DEFAULT_PORTS) as DatabaseMonitorType[]) {
   test(`${type}: create from defaults`, () => {
-    const usernameRequired = type === 'postgres' || type === 'rabbitmq' || type === 'mysql';
+    const usernameRequired = type === 'postgres' || type === 'rabbitmq' || type === 'mysql' || type === 'mssql';
     const form = {
       ...initialDatabaseFormState(type),
       name: `${type} prod`,
@@ -517,4 +518,191 @@ test('database: a clone never claims the source monitor\'s masked secrets', () =
   });
   const form = initialDatabaseFormState('postgres', undefined, initialData);
   assertWire(create('postgres', form).config, { host: 'pg.internal', port: 5432, username: 'monitor' });
+});
+
+// --- mssql (SQL Server) ---------------------------------------------------------
+
+test('mssql: create from a filled form', () => {
+  const form = {
+    ...initialDatabaseFormState('mssql'),
+    name: 'Billing SQL',
+    host: ' sql.internal ',
+    port: 14330,
+    username: ' monitor ',
+    password: 'pw',
+    database: ' billing ',
+    tls_enabled: true,
+    tls_skip_verify: true,
+    tls_ca_pem: ' CA ',
+    query: ' SELECT COUNT(*) FROM jobs ',
+    query_value_op: 'number_lt' as const,
+    query_value: '10',
+    max_latency_ms: '800',
+    warn_latency_ms: '300',
+  };
+  assertWire(create('mssql', form), {
+    name: 'Billing SQL',
+    type: 'mssql',
+    config: {
+      host: 'sql.internal',
+      port: 14330,
+      username: 'monitor',
+      password: 'pw',
+      database: 'billing',
+      tls_enabled: true,
+      tls_skip_verify: true,
+      tls_ca_pem: 'CA',
+      query: 'SELECT COUNT(*) FROM jobs',
+      query_value_op: 'number_lt',
+      query_value: '10',
+      max_latency_ms: 800,
+      warn_latency_ms: 300,
+    },
+    ...NEW_ENVELOPE,
+    ...DEFAULT_ALERTING,
+    ...NEW_TAIL,
+  });
+});
+
+test('mssql: no client certificate is ever sent (SQL Server logins do not use one)', () => {
+  const form = {
+    ...initialDatabaseFormState('mssql'),
+    name: 'SQL',
+    host: 'sql.internal',
+    username: 'monitor',
+    tls_enabled: true,
+    tls_client_cert_pem: 'CERT',
+    tls_client_key_pem: 'KEY',
+  };
+  assertWire(create('mssql', form).config, {
+    host: 'sql.internal',
+    port: 1433,
+    username: 'monitor',
+    tls_enabled: true,
+  });
+});
+
+test('mssql: create through a connection string (URI and ADO)', () => {
+  for (const cs of [
+    'sqlserver://monitor:pw@sql.internal:1433?database=billing&encrypt=true',
+    'server=sql.internal,1433;user id=monitor;password=pw;encrypt=true',
+  ]) {
+    const form = {
+      ...initialDatabaseFormState('mssql'),
+      name: 'SQL',
+      connection_mode: 'connection_string' as const,
+      connection_string: ` ${cs} `,
+      query: 'SELECT 1',
+    };
+    assertWire(create('mssql', form).config, { connection_string: cs, query: 'SELECT 1' });
+  }
+});
+
+const mssqlStored = (): Monitor =>
+  storedMonitor('mssql', {
+    host: 'sql.internal',
+    port: 1433,
+    username: 'monitor',
+    password: '***',
+    database: 'billing',
+    tls_enabled: true,
+    tls_ca_pem: 'CA',
+    query: 'SELECT 1',
+    query_value_op: 'equals',
+    query_value: '1',
+    warn_latency_ms: 300,
+  } as MonitorConfig);
+
+test('mssql: edit round trip submits the stored password back as "***"', () => {
+  assertWire(edit('mssql', mssqlStored()), {
+    name: 'Stored monitor',
+    type: 'mssql',
+    config: {
+      host: 'sql.internal',
+      port: 1433,
+      username: 'monitor',
+      password: '***',
+      database: 'billing',
+      tls_enabled: true,
+      tls_ca_pem: 'CA',
+      query: 'SELECT 1',
+      query_value_op: 'equals',
+      query_value: '1',
+      warn_latency_ms: 300,
+    },
+    ...STORED_ENVELOPE,
+    ...STORED_ALERTING,
+    ...STORED_TAIL,
+  });
+});
+
+test('mssql: edit round trip of a connection-string monitor', () => {
+  const monitor = storedMonitor('mssql', { connection_string: '***', tls_skip_verify: true } as MonitorConfig);
+  assert.equal(initialDatabaseFormState('mssql', monitor).connection_mode, 'connection_string');
+  assertWire(edit('mssql', monitor).config, { connection_string: '***', tls_skip_verify: true });
+});
+
+test('mssql: "Clear" on the stored password submits "", a typed one replaces it', () => {
+  const cleared = edit('mssql', mssqlStored(), undefined, { password: true, clientKey: false }).config;
+  assert.equal((cleared as { password?: string }).password, '');
+  const replaced = edit('mssql', mssqlStored(), (form) => ({ ...form, password: 'new-pw' })).config;
+  assert.equal((replaced as { password?: string }).password, 'new-pw');
+});
+
+test('mssql: switching to a connection string clears the stored password with ""', () => {
+  const config = edit('mssql', mssqlStored(), (form) => ({
+    ...form,
+    connection_mode: 'connection_string',
+    connection_string: 'sqlserver://monitor:pw@sql.internal?encrypt=true',
+  })).config;
+  assertWire(config, {
+    connection_string: 'sqlserver://monitor:pw@sql.internal?encrypt=true',
+    password: '',
+    tls_ca_pem: 'CA',
+    query: 'SELECT 1',
+    query_value_op: 'equals',
+    query_value: '1',
+    warn_latency_ms: 300,
+  });
+});
+
+test('mssql: switching from a connection string to fields clears it with ""', () => {
+  const monitor = storedMonitor('mssql', { connection_string: '***' } as MonitorConfig);
+  const config = edit('mssql', monitor, (form) => ({
+    ...form,
+    connection_mode: 'fields',
+    host: 'sql.internal',
+    username: 'monitor',
+    password: 'pw',
+  })).config;
+  assertWire(config, { connection_string: '', host: 'sql.internal', port: 1433, username: 'monitor', password: 'pw' });
+});
+
+test('mssql: a clone keeps every field but the masked password', () => {
+  const initialData: CreateMonitorRequest = {
+    name: 'Copy',
+    type: 'mssql',
+    config: (mssqlStored().config as MonitorConfig),
+    interval_seconds: 60,
+    timeout_seconds: 10,
+  };
+  assertWire(storedDatabaseSecrets(databaseSourceConfig('mssql', undefined, initialData), false), {
+    password: false,
+    connectionString: false,
+    clientKey: false,
+  });
+  const form = { ...initialDatabaseFormState('mssql', undefined, initialData), password: 'retyped' };
+  assertWire(create('mssql', form).config, {
+    host: 'sql.internal',
+    port: 1433,
+    username: 'monitor',
+    password: 'retyped',
+    database: 'billing',
+    tls_enabled: true,
+    tls_ca_pem: 'CA',
+    query: 'SELECT 1',
+    query_value_op: 'equals',
+    query_value: '1',
+    warn_latency_ms: 300,
+  });
 });

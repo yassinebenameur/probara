@@ -88,6 +88,7 @@ const SUPPORTED_TYPES = [
   { value: 'dns', description: 'DNS record checks' },
   { value: 'grpc', description: 'gRPC health checks' },
   { value: 'tcp', description: 'TCP connect (host:port) checks' },
+  { value: 'ssh', description: 'SSH handshake, host key pin + optional login checks' },
   { value: 'group', description: 'Group of monitors' },
   { value: 'agent', description: 'Heartbeat checks from installed agents' },
   { value: 'push', description: 'Token-based push heartbeat checks' },
@@ -97,6 +98,7 @@ const SUPPORTED_TYPES = [
   { value: 'redis', description: 'Redis connect + PING checks' },
   { value: 'postgres', description: 'PostgreSQL connect + query checks' },
   { value: 'mysql', description: 'MySQL connect + query checks' },
+  { value: 'mssql', description: 'SQL Server connect + query checks' },
   { value: 'mongodb', description: 'MongoDB connect + ping checks' },
   { value: 'rabbitmq', description: 'AMQP connect + auth checks' },
   { value: 'websocket', description: 'WebSocket connect + message checks' },
@@ -326,7 +328,8 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       case 'grpc':
       case 'tcp':
       case 'udp':
-      case 'ntp': {
+      case 'ntp':
+      case 'ssh': {
         const host = resolve(row, 'host', 'host');
         if (host === '-') return '-';
         const port = resolve(row, 'port', 'port');
@@ -339,6 +342,7 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       }
       case 'postgres':
       case 'mysql':
+      case 'mssql':
       case 'mongodb':
       case 'redis':
       case 'rabbitmq': {

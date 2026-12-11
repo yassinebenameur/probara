@@ -56,7 +56,30 @@ export interface MongoDBMetrics extends DBMetrics {
 
 export type DBMetricsEnvelope = Partial<Record<"redis" | "postgres" | "rabbitmq" | "mysql", DBMetrics>> & {
   mongodb?: MongoDBMetrics;
+  mssql?: MSSQLMetrics;
 };
+
+// SQL Server adds the certificate of an encrypted connection (shared/tlscert,
+// mssql.tls), recorded only when the monitor asks for encryption.
+export interface MSSQLMetrics extends DBMetrics {
+  tls?: TLSCertInfo;
+}
+
+// metrics_data.ssh (worker ssh_checker.go). authenticated, auth_method and
+// auth_ms are present only when the check logged in.
+export interface SSHMetricsEnvelope {
+  ssh?: SSHMetrics;
+}
+
+export interface SSHMetrics {
+  server_version?: string;
+  host_key_type?: string;
+  host_key_sha256?: string;
+  authenticated?: boolean;
+  auth_method?: 'password' | 'publickey';
+  kex_ms?: number;
+  auth_ms?: number;
+}
 
 // Push Metrics - auto-detected from incoming push data
 export type PushMetrics = Record<string, string | number | boolean>;

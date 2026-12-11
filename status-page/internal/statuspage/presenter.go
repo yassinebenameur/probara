@@ -68,6 +68,9 @@ func newMonitorPresenters() map[string]monitorPresenter {
 		"pop3": regularMonitorPresenter{
 			urlExtractor: mailTargetExtractor(models.MonitorTypePOP3),
 		},
+		"ssh": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
 		"domain": regularMonitorPresenter{
 			urlExtractor: func(configJSON []byte) string { return extractConfigString(configJSON, "domain") },
 		},

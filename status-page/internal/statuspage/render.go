@@ -979,6 +979,8 @@ var typeLabels = map[models.MonitorType]string{
 	models.MonitorTypeSMTP:             "SMTP",
 	models.MonitorTypeIMAP:             "IMAP",
 	models.MonitorTypePOP3:             "POP3",
+	models.MonitorTypeSSH:              "SSH",
+	models.MonitorTypeMSSQL:            "SQL Server",
 }
 
 var typeBadges = map[models.MonitorType]string{
@@ -1006,6 +1008,8 @@ var typeBadges = map[models.MonitorType]string{
 	models.MonitorTypeSMTP:             "SMTP",
 	models.MonitorTypeIMAP:             "IMAP",
 	models.MonitorTypePOP3:             "POP3",
+	models.MonitorTypeSSH:              "SSH",
+	models.MonitorTypeMSSQL:            "DB",
 }
 
 func typeLabel(kind string) string {

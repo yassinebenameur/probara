@@ -99,3 +99,9 @@ func (*IMAPConfigValidator) ConfigType() reflect.Type {
 func (*POP3ConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.POP3MonitorConfig]()
 }
+func (*SSHConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SSHMonitorConfig]()
+}
+func (*MSSQLConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.MSSQLMonitorConfig]()
+}

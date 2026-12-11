@@ -317,6 +317,87 @@ func (v *MySQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	return validateLatencyThresholds(config.MaxLatencyMs, config.WarnLatencyMs)
 }
 
+// MSSQLConfigValidator validates SQL Server monitor configuration
+type MSSQLConfigValidator struct{}
+
+// ValidateConfig validates SQL Server monitor config
+func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
+	var config sharedmodels.MSSQLMonitorConfig
+	if err := json.Unmarshal(configRaw, &config); err != nil {
+		return fmt.Errorf("invalid mssql config: %w", err)
+	}
+
+	// A stored connection string arrives as "***" or as its ciphertext
+	// envelope; its content cannot be read here, so only the rules that do
+	// not need it apply (the worker validates the decrypted value).
+	storedConnectionString := config.ConnectionString == secrets.MaskedSecret || secrets.LooksLikeEnvelope(config.ConnectionString)
+	if config.ConnectionString != "" {
+		// The driver also accepts ADO (server=…;user id=…) and odbc:
+		// connection strings; only the sqlserver:// form is a URI, and
+		// config.Validate refuses any other scheme.
+		if strings.HasPrefix(strings.TrimSpace(config.ConnectionString), "sqlserver://") {
+			if err := validateDBConnectionString(strings.TrimSpace(config.ConnectionString), "sqlserver"); err != nil {
+				return err
+			}
+		}
+	} else {
+		if err := validateDBHostPort(config.Host, config.Port); err != nil {
+			return err
+		}
+		if strings.TrimSpace(config.Username) == "" {
+			return fmt.Errorf("username is required when no connection_string is set")
+		}
+	}
+
+	// SQL Server-only rules: no file-reading or state-changing connection
+	// string parameters, no client certificates, a CA only where the
+	// certificate is verified.
+	validateMSSQL := config.Validate
+	if storedConnectionString {
+		validateMSSQL = config.ValidateWithoutConnectionString
+	}
+	if err := validateMSSQL(); err != nil {
+		return err
+	}
+
+	if err := validateDBQueryAssertion(config.Query, config.QueryValueOp, config.QueryValue); err != nil {
+		return err
+	}
+
+	if err := validateDBTLSMaterial(config.DBTLSConfig); err != nil {
+		return err
+	}
+	if hasDBTLSMaterial(config.DBTLSConfig) && config.ConnectionString == "" &&
+		(config.TLSEnabled == nil || !*config.TLSEnabled) {
+		return fmt.Errorf("tls certificates require tls_enabled")
+	}
+
+	return validateLatencyThresholds(config.MaxLatencyMs, config.WarnLatencyMs)
+}
+
+// validateDBQueryAssertion applies the optional query and value-assertion
+// rules (the same as the Postgres and MySQL validators spell out inline).
+func validateDBQueryAssertion(query *string, op, value string) error {
+	if query != nil && strings.TrimSpace(*query) == "" {
+		return fmt.Errorf("query cannot be empty")
+	}
+	if op == "" {
+		return nil
+	}
+	if query == nil || strings.TrimSpace(*query) == "" {
+		return fmt.Errorf("query_value_op requires a query")
+	}
+	if !validQueryValueOps[op] {
+		return fmt.Errorf("query_value_op must be one of: equals, not_equals, contains, number_gt, number_gte, number_lt, number_lte")
+	}
+	if strings.HasPrefix(op, "number_") {
+		if _, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
+			return fmt.Errorf("query_value must be numeric for %s", op)
+		}
+	}
+	return nil
+}
+
 // RabbitMQConfigValidator validates RabbitMQ monitor configuration
 type RabbitMQConfigValidator struct{}
 

@@ -225,6 +225,7 @@ var MetricsPaths = [][]string{
 	{"smtp", "tls"},
 	{"imap", "tls"},
 	{"pop3", "tls"},
+	{"mssql", "tls"},
 }
 
 // SQLExpr returns a jsonb expression selecting the certificate object of the

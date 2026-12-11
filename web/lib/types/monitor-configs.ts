@@ -23,7 +23,9 @@ export type MonitorType =
   | "ntp"
   | "smtp"
   | "imap"
-  | "pop3";
+  | "pop3"
+  | "ssh"
+  | "mssql";
 
 // Secret config fields (passwords, connection strings) are write-only: the
 // API returns "***" in their place, and submitting "***" back keeps the
@@ -211,6 +213,21 @@ export interface SMTPMonitorConfig extends MailServerConfig {
 
 export type IMAPMonitorConfig = MailServerConfig;
 export type POP3MonitorConfig = MailServerConfig;
+
+// SSH server check (shared/models/ssh.go): key exchange, host key pin and an
+// optional login; no session, command or forwarding. password, private_key and
+// private_key_passphrase are secret, write-only; credentials are optional as a
+// whole, and a username alone logs nothing in.
+export interface SSHMonitorConfig {
+  host: string;
+  port?: number; // default 22
+  /** "SHA256:…" (OpenSSH fingerprint); a different host key fails the check. */
+  host_key_sha256?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  private_key?: string; // secret, write-only
+  private_key_passphrase?: string; // secret, write-only
+}
 
 export interface GroupMonitorConfig {
   monitor_ids: string[];
@@ -422,6 +439,24 @@ export interface MySQLMonitorConfig extends DBTLSMaterial {
   warn_latency_ms?: number;
 }
 
+// SQL Server (shared/models/mssql.go). No client certificates: only the CA
+// part of DBTLSMaterial applies.
+export interface MSSQLMonitorConfig extends DBTLSMaterial {
+  connection_string?: string; // secret, write-only
+  host?: string;
+  port?: number;
+  database?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  tls_enabled?: boolean;
+  tls_skip_verify?: boolean;
+  query?: string;
+  query_value_op?: DBQueryValueOp;
+  query_value?: string;
+  max_latency_ms?: number;
+  warn_latency_ms?: number;
+}
+
 export interface WebSocketMonitorConfig {
   url: string;
   headers?: Record<string, string>;
@@ -530,6 +565,8 @@ export type MonitorConfig =
   | MongoDBMonitorConfig
   | RabbitMQMonitorConfig
   | MySQLMonitorConfig
+  | MSSQLMonitorConfig
+  | SSHMonitorConfig
   | WebSocketMonitorConfig
   | PrometheusMonitorConfig
   | DomainMonitorConfig

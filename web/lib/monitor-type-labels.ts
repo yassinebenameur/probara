@@ -35,6 +35,8 @@ export const TYPE_LABELS: Record<string, { label: string; badge: string }> = {
   smtp: { label: 'SMTP', badge: 'SMTP' },
   imap: { label: 'IMAP', badge: 'IMAP' },
   pop3: { label: 'POP3', badge: 'POP3' },
+  ssh: { label: 'SSH', badge: 'SSH' },
+  mssql: { label: 'SQL Server', badge: 'MSSQL' },
 };
 
 /**

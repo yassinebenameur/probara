@@ -6077,6 +6077,10 @@
                 "password",
                 "tls_client_key_pem"
               ],
+              "mssql": [
+                "connection_string",
+                "password"
+              ],
               "mysql": [
                 "connection_string",
                 "password",
@@ -6112,6 +6116,11 @@
               ],
               "smtp": [
                 "password"
+              ],
+              "ssh": [
+                "password",
+                "private_key",
+                "private_key_passphrase"
               ],
               "synthetic_api": [
                 "secret_variables"
@@ -19087,6 +19096,10 @@
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
@@ -19122,6 +19135,11 @@
                       ],
                       "smtp": [
                         "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -19280,6 +19298,7 @@
                       "http",
                       "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
                       "ntp",
                       "ping",
@@ -19291,6 +19310,7 @@
                       "redis",
                       "sip",
                       "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
@@ -20293,6 +20313,10 @@
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
@@ -20328,6 +20352,11 @@
                       ],
                       "smtp": [
                         "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -20368,6 +20397,7 @@
                       "http",
                       "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
                       "ntp",
                       "ping",
@@ -20379,6 +20409,7 @@
                       "redis",
                       "sip",
                       "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
@@ -20579,6 +20610,10 @@
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
@@ -20614,6 +20649,11 @@
                       ],
                       "smtp": [
                         "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -20780,6 +20820,7 @@
                       "http",
                       "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
                       "ntp",
                       "ping",
@@ -20791,6 +20832,7 @@
                       "redis",
                       "sip",
                       "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",

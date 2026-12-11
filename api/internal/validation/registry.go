@@ -128,6 +128,8 @@ func NewDefaultValidatorRegistry() *ValidatorRegistry {
 	registry.Register(models.MonitorTypeSMTP, &SMTPConfigValidator{})
 	registry.Register(models.MonitorTypeIMAP, &IMAPConfigValidator{})
 	registry.Register(models.MonitorTypePOP3, &POP3ConfigValidator{})
+	registry.Register(models.MonitorTypeSSH, &SSHConfigValidator{})
+	registry.Register(models.MonitorTypeMSSQL, &MSSQLConfigValidator{})
 
 	return registry
 }

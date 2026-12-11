@@ -164,6 +164,70 @@ func TestMySQLConfigValidator(t *testing.T) {
 	})
 }
 
+func TestMSSQLConfigValidator(t *testing.T) {
+	runConfigValidatorCases(t, &MSSQLConfigValidator{}, []struct {
+		name    string
+		config  string
+		wantErr bool
+	}{
+		{"valid fields", `{"host":"sql.internal","username":"probe"}`, false},
+		{"valid full fields", `{"host":"sql.internal","port":1434,"database":"app","username":"probe","password":"pw","tls_enabled":true,"tls_skip_verify":true,"query":"SELECT 1","max_latency_ms":500}`, false},
+		{"valid uri connection string", `{"connection_string":"sqlserver://probe:pw@sql.internal:1433?database=app&encrypt=true"}`, false},
+		{"valid ado connection string", `{"connection_string":"server=sql.internal,1433;user id=probe;password=pw;encrypt=true"}`, false},
+		{"valid odbc connection string", `{"connection_string":"odbc:server=sql.internal;user id=probe;password={pw}"}`, false},
+		{"masked connection string passes", `{"connection_string":"***"}`, false},
+		{"wrong scheme", `{"connection_string":"mysql://sql.internal"}`, true},
+		{"file-reading connection string parameter", `{"connection_string":"sqlserver://sql.internal?certificate=/etc/passwd"}`, true},
+		{"file-reading ado parameter", `{"connection_string":"server=sql.internal;ServerCertificate=/tmp/c.pem"}`, true},
+		// The driver reads only a lower-case sqlserver:// as a URI and parses
+		// anything else as ADO; a value starting with "{" is not a stand-in.
+		{"upper-case scheme hiding an ado file parameter", `{"connection_string":"SQLSERVER://h?x=1;certificate=/nonexistent/a.pem"}`, true},
+		{"mixed-case scheme hiding an ado file parameter", `{"connection_string":"Sqlserver://h;certificate=/nonexistent/a.pem"}`, true},
+		{"brace-prefixed ado string is not a stored secret", `{"connection_string":"{x;certificate=/nonexistent/a.pem;server=h;user id=u"}`, true},
+		{"envelope connection string passes", `{"connection_string":"{\"v\":1,\"alg\":\"AES-256-GCM\",\"ct\":\"Y3Q=\",\"nonce\":\"bm9uY2U=\"}"}`, false},
+		{"change password", `{"connection_string":"server=sql.internal;user id=probe;change password=x"}`, true},
+		{"dedicated admin connection", `{"connection_string":"server=admin:sql.internal;user id=probe"}`, true},
+		{"admin protocol", `{"connection_string":"sqlserver://probe@sql.internal?protocol=admin"}`, true},
+		{"ca pem with an unverified connection string", `{"connection_string":"sqlserver://probe@sql.internal","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, true},
+		{"ca pem with a verified connection string", `{"connection_string":"sqlserver://probe@sql.internal?encrypt=true","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, false},
+		{"ca pem with skip verify", `{"host":"sql.internal","username":"probe","tls_enabled":true,"tls_skip_verify":true,"tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, true},
+		{"ca pem beside a masked connection string", `{"connection_string":"***","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, false},
+		{"missing username without connection string", `{"host":"sql.internal"}`, true},
+		{"missing host and connection string", `{"username":"probe"}`, true},
+		{"invalid port", `{"host":"sql.internal","username":"probe","port":70000}`, true},
+		{"empty query", `{"host":"sql.internal","username":"probe","query":"  "}`, true},
+		{"query value assertion", `{"host":"sql.internal","username":"probe","query":"SELECT COUNT(*) FROM jobs","query_value_op":"number_lt","query_value":"100"}`, false},
+		{"query value op without query", `{"host":"sql.internal","username":"probe","query_value_op":"equals","query_value":"1"}`, true},
+		{"bad query value op", `{"host":"sql.internal","username":"probe","query":"SELECT 1","query_value_op":"matches","query_value":"1"}`, true},
+		{"non-numeric value for numeric op", `{"host":"sql.internal","username":"probe","query":"SELECT 1","query_value_op":"number_gt","query_value":"abc"}`, true},
+		{"ca pem with tls enabled", `{"host":"sql.internal","username":"probe","tls_enabled":true,"tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, false},
+		{"ca pem without tls", `{"host":"sql.internal","username":"probe","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, true},
+		{"client certificate refused", `{"host":"sql.internal","username":"probe","tls_enabled":true,"tls_client_cert_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----","tls_client_key_pem":"-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----"}`, true},
+		{"warn above max", `{"host":"sql.internal","username":"probe","warn_latency_ms":600,"max_latency_ms":500}`, true},
+		{"invalid json", `{`, true},
+	})
+}
+
+func TestSSHConfigValidator(t *testing.T) {
+	runConfigValidatorCases(t, &SSHConfigValidator{}, []struct {
+		name    string
+		config  string
+		wantErr bool
+	}{
+		{"host only", `{"host":"bastion.example.com"}`, false},
+		{"pinned host key without prefix", `{"host":"bastion.example.com","port":2222,"host_key_sha256":"47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"}`, false},
+		{"password login", `{"host":"bastion.example.com","username":"probe","password":"pw"}`, false},
+		{"masked password on edit", `{"host":"bastion.example.com","username":"probe","password":"***"}`, false},
+		{"key login", `{"host":"bastion.example.com","username":"probe","private_key":"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----","private_key_passphrase":"pp"}`, false},
+		{"missing host", `{"port":22}`, true},
+		{"bad fingerprint", `{"host":"bastion.example.com","host_key_sha256":"MD5:aa"}`, true},
+		{"password and key", `{"host":"bastion.example.com","username":"probe","password":"pw","private_key":"***"}`, true},
+		{"password without username", `{"host":"bastion.example.com","password":"pw"}`, true},
+		{"key that is not PEM", `{"host":"bastion.example.com","username":"probe","private_key":"ssh-ed25519 AAAA"}`, true},
+		{"invalid json", `{`, true},
+	})
+}
+
 func TestWebSocketConfigValidator(t *testing.T) {
 	runConfigValidatorCases(t, &WebSocketConfigValidator{}, []struct {
 		name    string

@@ -238,7 +238,7 @@ when a boundary or messaging contract moves. The rules that are easy to break:
 - **Certificate location in `metrics_data`**: `shared/tlscert` owns the
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
   sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`, `smtp.tls`,
-  `imap.tls`, `pop3.tls`). The alerter's `tls_expiry`
+  `imap.tls`, `pop3.tls`, `mssql.tls`). The alerter's `tls_expiry`
   reads through `SQLExpr`, the status page and AI evidence through
   `Extract`; `TestSQLExprMatchesExtract` pins the pair. A new TLS-capable
   type adds its path there, never a hard-coded `#> '{x,tls}'`. The expiry
@@ -1487,8 +1487,8 @@ or imported groups come back empty. Any other path that creates groups through
   (`app/monitors/[id]/page.tsx`) reads `useMonitorDetail` (data, run-now,
   pause, delete, history reset) and renders header, aside and tab
   components from `components/monitors/detail/`; its Server panel facts are
-  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP, mail) and
-  `lib/sip-metrics.ts`.
+  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP, SSH, mail)
+  and `lib/sip-metrics.ts`.
   The dashboard (`app/page.tsx`) reads `useDashboardData` and
   `useProblemTraces` and lays out the cards in `components/dashboard/`
   (grid cells and list limits in its `layout.ts`).

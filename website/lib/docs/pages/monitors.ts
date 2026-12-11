@@ -121,6 +121,7 @@ export const MONITORS_PAGE: DocPage = {
             ["`tcp`", "TCP connection and optional TLS handshake", "Yes"],
             ["`udp`", "[UDP datagram](#network-protocols) answered with a reply that matches", "Yes"],
             ["`ntp`", "[NTP server](#network-protocols) answers synchronised, within optional offset and stratum bounds", "Yes"],
+            ["`ssh`", "SSH key exchange, optional host key pin, and optional password or private-key login", "Yes"],
             ["`sip`", "SIP `OPTIONS` ping, `REGISTER` auth probe, or `INVITE` test call (PDD, answer, ACK/BYE)", "Yes"],
             ["`websocket`", "WebSocket upgrade and optional message exchange", "Yes"],
             ["`prometheus`", "PromQL instant query compared against a numeric threshold", "Yes"],
@@ -131,6 +132,7 @@ export const MONITORS_PAGE: DocPage = {
             ["`redis`", "Redis authentication, `PING`, and optional role", "Yes"],
             ["`postgres`", "PostgreSQL connect and optional query assertion", "Yes"],
             ["`mysql`", "MySQL connect and optional query assertion", "Yes"],
+            ["`mssql`", "SQL Server connect and optional query assertion", "Yes"],
             ["`mongodb`", "MongoDB connectivity, optional topology constraint, and optional clusterMonitor cluster checks", "Yes"],
             ["`rabbitmq`", "AMQP handshake, authentication, and virtual-host access", "Yes"],
             ["`synthetic_api`", "A sequence of templated HTTP API steps", "Yes"],
@@ -289,7 +291,7 @@ export const MONITORS_PAGE: DocPage = {
     },
     {
       id: "network-protocols",
-      title: "Ping, DNS, gRPC, TCP, UDP, NTP, and SIP",
+      title: "Ping, DNS, gRPC, TCP, UDP, NTP, SSH, and SIP",
       blocks: [
         {
           type: "definitions",
@@ -323,6 +325,11 @@ export const MONITORS_PAGE: DocPage = {
               term: "NTP",
               description:
                 "Set `host`, optional `port` (default 123), optional `max_offset_ms` (1–86,400,000) and optional `max_stratum` (1–15). Each check sends one SNTP request (RFC 4330: a 48-byte NTP version 4 client-mode packet) over UDP under the worker's [network policy](/docs/security/#ssrf-network-policy), without retransmitting. The request's transmit timestamp is 64 random bits rather than the worker's clock, which is kept locally (and so never disclosed to the server), and only a server-mode reply that echoes that value as its origin timestamp counts as the answer: anything else, a stray, late or spoofed datagram, is ignored, and when no real answer follows the check fails with `no reply: no valid answer within 10s (ignored 1 datagram(s) …)`. The check fails when no answer arrives, on a kiss-of-death (stratum 0, the server turning the query away: `kiss-of-death: RATE (rate limited)`, likewise `DENY` and `RSTR`, any other code as sent), when the server reports that it is not synchronised (leap indicator 3 or stratum 16: `unsynchronised: leap indicator 3 (alarm)`), on a stratum above `max_stratum` (`stratum: 4 > 3`) and on an offset beyond `max_offset_ms` either way (`offset: -152.4ms exceeds 100ms`). The offset is ((T2 − T1) + (T3 − T4)) / 2 from the four timestamps of the exchange, the server's clock minus the worker's, so it is only as right as the worker's own clock: keep the worker hosts synchronised, and expect a few milliseconds of noise from asymmetric network paths. Latency is the round trip. A check that got an answer records `metrics_data.ntp`: `offset_ms` and `delay_ms` (the round trip minus the server's processing time), both absent when the answer was refused before its timestamps were read (a kiss-of-death or an unsynchronised server), then `stratum`, `reference_id` (the source, such as `GPS`, at stratum 1, the kiss code at stratum 0, else the upstream server's IPv4 address, or a hash of its IPv6 address, in dotted form), `leap` and `version`; the detail page's Server panel shows the offset, round trip and stratum (`—` for an offset that was not measured). A UDP or NTP check cut short by the worker shutting down is an `error` reading `check cancelled: …`, never a missing reply. A location worker older than the UDP and NTP monitor types discards their check jobs, so that location records no results for them until it is upgraded.",
+            },
+            {
+              term: "SSH",
+              description:
+                "Set `host` and `port` (default 22). Every check runs the SSH key exchange and records the server's version banner, host key type and SHA-256 fingerprint (`metrics_data.ssh`; the monitor page shows them under Server). The check negotiates host keys in OpenSSH's order (ed25519, then ECDSA, then RSA) and never accepts a host certificate, so the key it records is the plain key `ssh-keygen -lf` and `known_hosts` show. `host_key_sha256` pins the key: the OpenSSH fingerprint of the key type shown under Server, as `ssh-keygen -lf` prints it, with or without the `SHA256:` prefix (saved with it). A different key fails the check with `host key changed`, naming both fingerprints, and no login is attempted. In the operator UI, \"Pin current host key\" on a saved monitor copies the fingerprint the latest check recorded and says when, from which location, and whether that check failed; it is unavailable while the host or port differ from the saved ones. It is trust on first use, so compare it with `ssh-keygen -lf` on the server when the path to it is not trusted. Without credentials the check stops after the key exchange: it never requests authentication, so the server logs no login attempt (nothing for fail2ban to count). With `username` and exactly one of `password` (the `password` method; keyboard-interactive is not tried) or `private_key` (PEM, with `private_key_passphrase` when it is encrypted; a passphrase left over beside a key that is not encrypted is ignored, and the operator UI clears it when a new key is pasted without one), the login must succeed: a refused login, or a server that does not offer that method, fails the check. No session, command, subsystem or forwarding is ever opened; the connection closes right after authentication. A username alone is not a login. The dial goes through the worker's [network policy](/docs/security/#ssrf-network-policy).",
             },
             {
               term: "SIP",
@@ -586,7 +593,7 @@ export const MONITORS_PAGE: DocPage = {
     },
     {
       id: "data-services",
-      title: "Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ",
+      title: "Redis, PostgreSQL, MySQL, SQL Server, MongoDB, and RabbitMQ",
       intro:
         "Data-service monitors perform a real protocol handshake. Database monitors can optionally run a read query and assert its first returned value.",
       blocks: [
@@ -610,6 +617,11 @@ export const MONITORS_PAGE: DocPage = {
               "Optional `query` and first-column value assertion",
             ],
             [
+              "`mssql`",
+              "`sqlserver://` URI or ADO string (`server=host,port;user id=…;password=…`), or `host`, `port` (1433), `database`, `username`, `password`, TLS",
+              "Optional `query` and first-column value assertion; records the server version (`SERVERPROPERTY('ProductVersion')`)",
+            ],
+            [
               "`mongodb`",
               "`mongodb://` / `mongodb+srv://` URI or `host`, `port` (27017), paired username/password, `auth_source`, TLS",
               "Optional `replica_set` topology and reachable-primary requirement; optional cluster checks via `collect_replication`, `collect_connections`, `collect_cache`, `collect_memory`, `collect_network`, `collect_cpu`",
@@ -624,7 +636,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "PostgreSQL and MySQL query assertions use `query_value_op` with `equals`, `not_equals`, `contains`, or numeric comparison operations against the first column of the first returned row. A configured query must return a row.",
+            "PostgreSQL, MySQL and SQL Server query assertions use `query_value_op` with `equals`, `not_equals`, `contains`, or numeric comparison operations against the first column of the first returned row. A configured query must return a row.",
         },
         {
           type: "paragraph",
@@ -664,6 +676,11 @@ export const MONITORS_PAGE: DocPage = {
               "Client private key; must be paired with the client certificate. Turning TLS off in the operator UI (or PostgreSQL `ssl_mode` `disable`) submits it as `\"\"`, clearing the stored key along with the certificate",
             ],
           ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "SQL Server monitors use the TDS protocol over TCP only (no named pipes or shared memory). With TLS off they follow the driver's default: only the login packet is encrypted and the server certificate is not verified. `tls_enabled` encrypts the whole connection and verifies the certificate against the host name, the system store and `tls_ca_pem`, unless `tls_skip_verify` (also `TrustServerCertificate=true`) is set; the certificate is then recorded under `mssql.tls`. `tls_ca_pem` is accepted only where the certificate is verified: with `tls_enabled` in field mode, or a connection string with `encrypt=true` (or `strict`) and no `TrustServerCertificate`, and never with `tls_skip_verify`. SQL Server logins take no client certificate, so `tls_client_cert_pem` and `tls_client_key_pem` are refused, as are the `certificate` and `serverCertificate` connection-string parameters, which name files on the worker — paste the CA into `tls_ca_pem` instead. A monitor only logs in, so `change password`, `protocol=admin` and an `admin:` server (the dedicated admin connection) are refused too. These parameters are refused in every spelling the driver accepts (any case, spaces, the URI, ADO and `odbc:` forms), a URI must start with `sqlserver://` in lower case (the driver reads any other spelling as an ADO string), and a connection string the driver cannot parse fails with a fixed message that never quotes it. A named instance (`host\\instance`) needs a connection string; resolving it queries the SQL Server Browser on UDP 1434 through the same network policy. Logins are SQL Server authentication; Windows (NTLM) logins written as `DOMAIN\\user` in a connection string are passed to the driver but not tested here.",
         },
         {
           type: "callout",
@@ -820,7 +837,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, the SIP digest `password` (also used for INVITE test calls), the SMTP, IMAP and POP3 login `password`, the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
+            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, `password` and `connection_string` for SQL Server, the SSH `password`, `private_key` and `private_key_passphrase`, the SIP digest `password` (also used for INVITE test calls), the SMTP, IMAP and POP3 login `password`, the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
         },
         {
           type: "list",
@@ -830,9 +847,9 @@ export const MONITORS_PAGE: DocPage = {
             "Submit a new value to replace and encrypt it.",
             "Submit an empty string to clear a protected field. That is the only spelling that removes a stored secret.",
             "WebSocket header names remain visible while their values are masked. Submitting the `headers` object edits it key by key, so a key left out of a submitted object is removed; omitting the whole object keeps the stored headers. HTTP `secret_headers`, gRPC `secret_metadata` and synthetic `secret_variables` follow the same rule. Two secret variable names may not differ only by case.",
-            "A save whose config only conflicts once an omitted secret is kept is refused with a validation error naming the conflict: basic auth added while a stored `Authorization` secret header is kept, a plain header beside a kept secret one of the same name, or a username removed while the password is kept. Send `\"\"` to clear the stored secret, or leave it out of a submitted secret map.",
+            "A save whose config only conflicts once an omitted secret is kept is refused with a validation error naming the conflict: basic auth added while a stored `Authorization` secret header is kept, a plain header beside a kept secret one of the same name, a username removed while the password is kept, or an SSH `private_key` added while a stored `password` is kept (or the reverse). The operator UI's SSH login switch submits `\"\"` for the other method's secrets. Send `\"\"` to clear the stored secret, or leave it out of a submitted secret map.",
             "Secret keys, and the plain keys credentials are moved out of, are spelled exactly as documented: the API refuses a config key that matches one in another case, such as `Secret_Headers`, `Basic_Auth_Password`, `Headers`, `Metadata`, `Variables`, or a synthetic API step's `Request` or `Headers`.",
-            "On create there is no stored value, so `***` is dropped exactly like an omitted field and the monitor is created without that secret. Cloning a monitor in the operator UI therefore never copies its secrets: the clone keeps WebSocket, HTTP secret header, gRPC secret metadata and synthetic secret variable names with blank values and leaves passwords, tokens, connection strings and client keys empty, to be entered again.",
+            "On create there is no stored value, so `***` is dropped exactly like an omitted field and the monitor is created without that secret. Cloning a monitor in the operator UI therefore never copies its secrets: the clone keeps WebSocket, HTTP secret header, gRPC secret metadata and synthetic secret variable names with blank values and leaves passwords, tokens, connection strings, SSH private keys and client keys empty, to be entered again.",
             "Testing a saved monitor with `POST /monitors/test` and its `monitor_id` resolves `***` against the stored secrets, so it needs write access for every type that can hold one, HTTP and gRPC included, even when that monitor holds none.",
           ],
         },

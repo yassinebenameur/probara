@@ -405,6 +405,19 @@ func (v *TCPConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	return config.Validate()
 }
 
+// SSHConfigValidator validates SSH monitor configuration
+type SSHConfigValidator struct{}
+
+// ValidateConfig validates SSH monitor config
+func (v *SSHConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
+	var config sharedmodels.SSHMonitorConfig
+	if err := json.Unmarshal(configRaw, &config); err != nil {
+		return fmt.Errorf("invalid ssh config: %w", err)
+	}
+	// The worker applies the same rules (shared struct).
+	return config.Validate()
+}
+
 // WebSocketConfigValidator validates WebSocket monitor configuration
 type WebSocketConfigValidator struct{}
 

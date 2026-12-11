@@ -21,6 +21,7 @@ var MonitorSecretFields = map[string][]string{
 	"mongodb":    {"password", "connection_string", "tls_client_key_pem"},
 	"rabbitmq":   {"password", "connection_string", "tls_client_key_pem"},
 	"mysql":      {"password", "connection_string", "tls_client_key_pem"},
+	"mssql":      {"password", "connection_string"}, // no client certificates: see models.MSSQLMonitorConfig
 	"sip":        {"password"},
 	"smtp":       {"password"},
 	"imap":       {"password"},
@@ -31,6 +32,8 @@ var MonitorSecretFields = map[string][]string{
 	"push": {"push_token"},
 	// http basic auth: the username is plain config, the password secret.
 	"http": {"basic_auth_password"},
+	// ssh logs in with a password or a private key (and its passphrase).
+	"ssh": {"password", "private_key", "private_key_passphrase"},
 }
 
 // MonitorSecretMapFields maps monitor types to config objects whose values are

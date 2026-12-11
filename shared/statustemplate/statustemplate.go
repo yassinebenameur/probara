@@ -85,6 +85,8 @@ var typeIcons = map[models.MonitorType]string{
 	models.MonitorTypeSMTP:             "mail",
 	models.MonitorTypeIMAP:             "mail",
 	models.MonitorTypePOP3:             "mail",
+	models.MonitorTypeSSH:              "terminal",
+	models.MonitorTypeMSSQL:            "database",
 }
 
 // TypeIcon maps a monitor type to the feather-style icon name templates get

@@ -224,7 +224,7 @@ func TestGatus_SkipReasonsAndThresholds(t *testing.T) {
 		"closed-telnet":       "connection to fail",
 		"decommissioned-host": "DNS answer code other than NOERROR",
 		"syslog":              "UDP endpoint cannot be translated faithfully",
-		"bastion":             "SSH checks",
+		"bastion":             "recreate it as an ssh monitor",
 		"env-host":            "$API_HOST",
 		"sip-srv":             "record type SRV",
 		"ci-results":          "no heartbeat interval",

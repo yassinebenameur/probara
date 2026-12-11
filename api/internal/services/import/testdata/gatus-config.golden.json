@@ -1,7 +1,7 @@
 {
   "schema": "gatus_config",
   "warnings": [
-    "7 Gatus record(s) could not be imported: it expects the connection to fail ([CONNECTED] == false), which Probara cannot express - importing it would alert backwards; it expects a DNS answer code other than NOERROR, which Probara cannot express - its DNS check fails unless the query succeeds; a Gatus UDP endpoint cannot be translated faithfully (its conditions give no expected reply Probara can check) - recreate it as a udp monitor with a payload and an expected reply; SSH checks are not implemented; the target host comes from the environment ($API_HOST), which only Gatus resolves; DNS record type SRV is not supported (Probara resolves A, AAAA, CNAME, TXT, MX and NS); the external endpoint has no heartbeat interval, so there is no expected check-in to watch - Probara's push monitor needs one",
+    "7 Gatus record(s) could not be imported: it expects the connection to fail ([CONNECTED] == false), which Probara cannot express - importing it would alert backwards; it expects a DNS answer code other than NOERROR, which Probara cannot express - its DNS check fails unless the query succeeds; a Gatus UDP endpoint cannot be translated faithfully (its conditions give no expected reply Probara can check) - recreate it as a udp monitor with a payload and an expected reply; a Gatus SSH endpoint is not translated - recreate it as an ssh monitor; the target host comes from the environment ($API_HOST), which only Gatus resolves; DNS record type SRV is not supported (Probara resolves A, AAAA, CNAME, TXT, MX and NS); the external endpoint has no heartbeat interval, so there is no expected check-in to watch - Probara's push monitor needs one",
     "2 monitor(s) will be created disabled until a credential or placeholder is completed - see their notes",
     "1 monitor(s) were renamed to keep names unique",
     "Gatus alerting providers and endpoint alerts were not migrated - attach Probara alert channels after import (alert failure and success thresholds were kept as each monitor's down and recovery thresholds)",
@@ -453,7 +453,7 @@
     {
       "name": "bastion",
       "source_type": "ssh",
-      "reason": "SSH checks are not implemented"
+      "reason": "a Gatus SSH endpoint is not translated - recreate it as an ssh monitor"
     },
     {
       "name": "env-host",
