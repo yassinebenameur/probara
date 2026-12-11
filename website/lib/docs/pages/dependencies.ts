@@ -7,10 +7,12 @@ export const DEPENDENCIES_PAGE: DocPage = {
   description:
     "Model upstream relationships, interpret root-cause annotations, and use dashboards and rollups.",
   eyebrow: "Diagnosis",
-  readingTime: "21 min read",
+  readingTime: "24 min read",
   keywords: [
     "dependency graph",
+    "dependency map",
     "root cause",
+    "impact path",
     "dashboard",
     "analytics",
     "retention",
@@ -65,7 +67,7 @@ export const DEPENDENCIES_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "The dependency graph response contains only monitors that participate in at least one edge. Node records include ID, name, type, current state, and last state change; an unconnected monitor is absent rather than returned as an isolated node.",
+            "The dependency graph response (`GET /api/v1/monitors/dependency-graph`) contains only monitors that participate in at least one edge; an unconnected monitor is absent rather than returned as an isolated node. Each node carries its ID, name, type, current state and last state change, plus `enabled` (false while paused), `in_maintenance` and `maintenance_until` (the same maintenance coverage the monitors list reports), `tags`, its own `dependency_suppression` setting and `dependency_suppression_effective` (whether suppression applies once `inherit` resolves), `impacted_count` (how many open alerts it silences as their root cause, the alert's `impacted_count`), and `alert` when it has an open availability alert: `id`, `status`, `triggered_at`, `suppressed` with `suppression_reason`, and the root cause it names (`root_cause_monitor_id`, `root_cause_monitor_name`, `root_cause_down_since`). The response also carries the workspace policy as `dependency_suppression` (`enabled`, `grace_seconds`). Suppression and impact values are computed by the same rules the alerter dispatches on, so the graph, the alert list and the notifications agree.",
         },
       ],
     },
@@ -96,6 +98,57 @@ export const DEPENDENCIES_PAGE: DocPage = {
           title: "Annotation is always on; suppression is opt-in",
           text:
             "Every downstream availability alert is annotated. Whether the annotation also withholds the downstream's notifications — paging the root cause only, with an \"also affecting\" list on its notification and a grace period after the upstream recovers — is the workspace `dependency_suppression_enabled` setting, overridable per monitor. See [dependency-aware alerting](/docs/alerting/#dependencies). Use [monitor-group alert rollup](/docs/alerting/#group-rollup) when the intended behavior is one alert for a member set rather than one per root cause.",
+        },
+      ],
+    },
+    {
+      id: "dependency-map",
+      title: "Reading the dependency map",
+      blocks: [
+        {
+          type: "paragraph",
+          text:
+            "The **Dependencies** page draws the graph with each monitor's state, and links coloured by the state of the monitor they point at. Above 30 services it opens focused on the most interesting one; the service list on the left focuses any other, and a focused view reveals one hop around it, folding large fans into an expandable group.",
+        },
+        {
+          type: "definitions",
+          items: [
+            {
+              term: "Root cause",
+              description:
+                "A monitor that at least one open availability alert names as its root cause. Its card has a red ring and a **Root cause · N impacted** badge, where N counts the open alerts that name it; the badge's tooltip says how many of them it silences.",
+            },
+            {
+              term: "Impacted",
+              description:
+                "A monitor whose open alert names a root cause. Its tooltip names the root cause and says whether the alert still pages.",
+            },
+            {
+              term: "Silenced",
+              description:
+                "A muted bell on a monitor whose open alert sends no notification: \"Silenced: depends on <root cause>\", \"Silenced: location offline\", or, just after a root cause recovers, the grace period. The tooltip also shows the monitor's own suppression setting (on, off, or the workspace default and what it currently is). When suppression is off for the workspace, the page says so once instead of on every monitor.",
+            },
+            {
+              term: "Maintenance and paused",
+              description:
+                "Maintenance shows a wrench badge with the window's end in its tooltip. A paused monitor is dimmed and labelled **Paused**. Paused wins when both apply, as on the monitors list.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "**Active incidents**, above the map, lists the current root causes with how long they have been down, how many monitors they impact and how many of those they silence. Selecting one focuses the map on that root cause, keeps every monitor on a dependency path from an impacted monitor up to it on the canvas, thickens the links on those paths and dims everything else; select it again, or leave focus, to let go. A root cause whose edges were removed since its alerts were annotated is listed as not on the map, and selecting it highlights only the impacted monitors. The entries are buttons, reachable with Tab and selected with Enter or Space.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "The map refreshes itself every 30 seconds while the tab is visible, sooner when an alert opens, changes or resolves, and once when you return to the tab; the header shows when it was last updated and has a refresh button. A refresh that only changes states, alerts or markers updates the cards in place: the view, positions you dragged, focus, unfolded groups, a selected incident and a link you are drawing or have selected stay as they are. The map is laid out again, without moving the view, only when links or monitors were added or removed elsewhere, when a tag change moves monitors into or out of the tag filter, or when a selected incident's path reaches a monitor not yet on the canvas; a link structure change waits for the next refresh while you are drawing, saving or have selected a link.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "The **Tags** filter in the header keeps monitors carrying any selected tag, the same rule as the monitors list, plus their direct dependencies and dependents for context (drawn faded); the service list follows it. Tags are read on every refresh, so a monitor tagged after the page opened joins the filter at the next one. The selected tags are written to the address as repeatable `?tag=` parameters, so a filtered map can be linked. A selected incident's path stays on the map whatever the filter.",
         },
       ],
     },
@@ -301,7 +354,7 @@ export const DEPENDENCIES_PAGE: DocPage = {
           ordered: true,
           items: [
             "Start with the problem-monitor and recent-alert views to determine current impact.",
-            "Open the dependency graph and validate whether the annotated upstream monitor is genuinely causal.",
+            "Open the dependency map, select the incident in **Active incidents**, and validate whether the annotated upstream monitor is genuinely causal.",
             "Compare raw recent failures across locations; a degraded regional result can precede a quorum-confirmed outage.",
             "Inspect per-monitor latency, downtime periods, and coverage metadata.",
             "Check maintenance and deployment history before concluding that correlated alerts share a dependency.",

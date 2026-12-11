@@ -387,7 +387,7 @@ export const API_PAGE: DocPage = {
             ],
             [
               "`GET /api/v1/monitors/dependency-graph`",
-              "Get all participating nodes and directed edges",
+              "Get all participating nodes and directed edges, with each node's paused and maintenance state, tags, dependency suppression setting, open availability alert (status, whether it is silenced and why, its root cause) and `impacted_count`, plus the workspace's `dependency_suppression` policy; see [the graph response](/docs/dependencies/#validation)",
             ],
             [
               "`POST /api/v1/monitors/dependency-suggestions`",
