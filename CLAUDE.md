@@ -274,7 +274,9 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   roll-up suppression — and dependency suppression (S-M4,
   `SuppressedByDependencyPredicate`), as SQL fragments plus `Classify`. The
   alerter's dispatch queries, the API's `alert_routing`
-  and `suppression_reason` fields, and the dashboard's `unrouted_monitors` /
+  and `suppression_reason` fields, the dependency graph's `alert.suppressed`/
+  `impacted_count` (`services/dependencies`, pinned to the alerts API by
+  `TestGetDependencyGraphMatchesAlertsAPI`), and the dashboard's `unrouted_monitors` /
   `suppressed_alerts` counts are all built from those fragments, so "who gets
   notified" and "what the UI reports" cannot disagree — always use the
   fragment, never re-derive a rule. `UnreachablePredicate` is the SQL twin of
@@ -1442,6 +1444,14 @@ or imported groups come back empty. Any other path that creates groups through
   `components/monitors/useConfigTest.ts`, and the route-handler proxies
   share `lib/api-proxy.ts`. `any` is a lint error
   (`@typescript-eslint/no-explicit-any`); a `catch` binding stays untyped.
+- **Dependency map** (`/dependencies`): `useDependencyMap` keeps the
+  laid-out structure apart from live node data; only a changed node/edge set
+  re-runs dagre (`planGraphRefresh`, `lib/dependency-map.ts`), everything
+  else is patched onto the mounted cards (`patchFlowNodes`/`restyleFlowEdges`
+  in `graphModel.ts`), and only user actions refit the view (`fitKey`). Root
+  causes, impact paths and the tag scope are pure functions in
+  `lib/dependency-map.ts` with node tests; silenced state comes from the API,
+  never from a TS rule.
 - **`/monitors` deep links** (`?status=`, repeatable `?tag=`,
   `?routing=unrouted`, `?sort=status|name|success|latency|last_check` with
   `?dir=asc|desc`, defaults left out per `MONITOR_SORT_DEFAULT_DIR`) are

@@ -3883,6 +3883,21 @@
       },
       "DependencyGraph": {
         "properties": {
+          "dependency_suppression": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "grace_seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "enabled",
+              "grace_seconds"
+            ],
+            "type": "object"
+          },
           "edges": {
             "items": {
               "properties": {
@@ -3909,14 +3924,90 @@
           "nodes": {
             "items": {
               "properties": {
+                "alert": {
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "root_cause_down_since": {
+                      "format": "date-time",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "root_cause_monitor_id": {
+                      "format": "uuid",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "root_cause_monitor_name": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "suppressed": {
+                      "type": "boolean"
+                    },
+                    "suppression_reason": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "triggered_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "triggered_at",
+                    "suppressed"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "current_state": {
                   "type": "string"
+                },
+                "dependency_suppression": {
+                  "type": "string"
+                },
+                "dependency_suppression_effective": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
                 },
                 "id": {
                   "format": "uuid",
                   "type": "string"
                 },
+                "impacted_count": {
+                  "type": "integer"
+                },
+                "in_maintenance": {
+                  "type": "boolean"
+                },
                 "last_state_change_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "maintenance_until": {
                   "format": "date-time",
                   "type": [
                     "null",
@@ -3926,6 +4017,15 @@
                 "name": {
                   "type": "string"
                 },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
                 "type": {
                   "type": "string"
                 }
@@ -3934,7 +4034,13 @@
                 "id",
                 "name",
                 "type",
-                "current_state"
+                "current_state",
+                "enabled",
+                "in_maintenance",
+                "tags",
+                "dependency_suppression",
+                "dependency_suppression_effective",
+                "impacted_count"
               ],
               "type": "object"
             },
@@ -3946,7 +4052,8 @@
         },
         "required": [
           "nodes",
-          "edges"
+          "edges",
+          "dependency_suppression"
         ],
         "type": "object"
       },
@@ -19714,7 +19821,7 @@
     },
     "/monitors/dependency-graph": {
       "get": {
-        "description": "The workspace's whole dependency graph: nodes (monitors with status) and edges from dependent to upstream.",
+        "description": "The workspace's whole dependency graph: nodes (monitors with status, paused and maintenance state, tags, dependency suppression setting, open availability alert with its root cause and whether it is silenced, and how many silenced alerts name it as root cause), edges from dependent to upstream, and the workspace's dependency suppression policy.",
         "operationId": "get_dependency_graph",
         "parameters": [
           {

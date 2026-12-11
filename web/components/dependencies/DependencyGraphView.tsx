@@ -1,14 +1,22 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { PanelLeft, Workflow } from 'lucide-react';
-import { DependencyGraph, DependencyMonitor } from '@/lib/types';
-import { getDependencyGraph } from '@/lib/api';
+import { DependencyGraphNode } from '@/lib/types';
 import { useToast } from '@/components/ui/ToastProvider';
 import Button from '@/components/ui/Button';
 import Callout from '@/components/ui/Callout';
 import { ICON_BUTTON_CLASS } from '@/components/ui/IconButton';
+import {
+  deriveIncidents,
+  idSetKey,
+  impactPath,
+  nodeOverlays,
+  restrictGraph,
+  tagScope,
+} from '@/lib/dependency-map';
 import {
   buildAdjacency,
   buildFlowGraph,
@@ -21,11 +29,15 @@ import { GraphActionsContext, type GraphActions } from './graphActions';
 import { GraphCanvas } from './GraphCanvas';
 import { ServiceRail } from './ServiceRail';
 import { AddMonitorPicker } from './AddMonitorPicker';
-import { setMatches } from './hoverStore';
-import { errorMessage } from '@/lib/errors';
+import { IncidentStrip } from './IncidentStrip';
+import { setIncidentPath, setMatches } from './hoverStore';
+import type { DependencyMapState } from './useDependencyMap';
 
 interface DependencyGraphViewProps {
-  refreshToken?: number;
+  /** Data and live refresh state (useDependencyMap, owned by the page header's LiveStatus). */
+  map: DependencyMapState;
+  /** The tag filter (`?tag=`): matching monitors plus their direct neighbours stay on the map. */
+  selectedTags: ReadonlySet<string>;
   /** Show graph editing (linking, unlinking, placing monitors). */
   canWrite?: boolean;
   /** Identity still loading: canWrite reads false, so say nothing role-specific yet. */
@@ -34,60 +46,103 @@ interface DependencyGraphViewProps {
   renderAIButton?: (size: 'sm' | 'xs') => ReactNode;
 }
 
-export default function DependencyGraphView({ refreshToken = 0, canWrite = true, permissionsLoading = false, renderAIButton }: DependencyGraphViewProps) {
+function splitKey(key: string): Set<string> {
+  return new Set(key ? key.split(',') : []);
+}
+
+export default function DependencyGraphView({
+  map,
+  selectedTags,
+  canWrite = true,
+  permissionsLoading = false,
+  renderAIButton,
+}: DependencyGraphViewProps) {
   const { showToast } = useToast();
-  const [graph, setGraph] = useState<DependencyGraph | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { structure, live, suppression, error, layoutSeq, liveState, editStructure, setEditing } = map;
 
   // Structural view state: what subset of the graph is on the canvas.
   const [focusId, setFocusId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [expandedFrom, setExpandedFrom] = useState<ReadonlySet<string>>(new Set());
   const [expandedCounts, setExpandedCounts] = useState<Record<string, number>>({});
-  const [extraNodes, setExtraNodes] = useState<DependencyMonitor[]>([]);
+  const [extraNodes, setExtraNodes] = useState<DependencyGraphNode[]>([]);
   const [query, setQuery] = useState('');
   const [railOpen, setRailOpen] = useState(false);
+  // The selected incident (its root cause), and a counter bumped by every
+  // user action that should refit the viewport.
+  const [incidentSel, setIncidentSel] = useState<{ id: string; name: string } | null>(null);
+  const [fitSeq, setFitSeq] = useState(0);
+  const bumpFit = useCallback(() => setFitSeq((n) => n + 1), []);
 
-  const loadGraph = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const data = await getDependencyGraph();
-      setGraph(data);
-    } catch (err) {
-      setError(errorMessage(err, 'Something went wrong'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // The whole graph's links (impact paths are traced on these, whatever is
+  // on the canvas) and the live overlay: root causes and what they impact.
+  const fullAdjacency = useMemo(() => (structure ? buildAdjacency(structure) : null), [structure]);
+  const incidents = useMemo(() => deriveIncidents(live.values()), [live]);
+  const incident = incidentSel ? (incidents.find((i) => i.rootId === incidentSel.id) ?? null) : null;
 
-  // Initial load and reload on accepted AI suggestions. A tenant switch needs no
-  // handling here: TenantScope remounts the page, resetting graph and view state.
+  // A selected incident that cleared (the root cause recovered) lets go.
   useEffect(() => {
-    loadGraph();
-  }, [loadGraph, refreshToken]);
+    if (incidentSel && !incident) {
+      setIncidentSel(null);
+      showToast(`${incidentSel.name} is no longer a root cause`, 'info', 3500);
+    }
+  }, [incidentSel, incident, showToast]);
 
-  const adjacency = useMemo(() => (graph ? buildAdjacency(graph) : null), [graph]);
-  const railEntries = useMemo(() => (adjacency ? sortForRail(adjacency) : []), [adjacency]);
+  // Keyed by content so a refresh that leaves the path alone leaves the
+  // layout (which pins the path) alone too.
+  const path = useMemo(
+    () => (incident && fullAdjacency ? impactPath(fullAdjacency, incident.rootId, incident.impactedIds) : null),
+    [incident, fullAdjacency]
+  );
+  const pathNodesKey = idSetKey(path?.nodes);
+  const pathEdgesKey = idSetKey(path?.edges);
+  const pinnedIds = useMemo(() => splitKey(pathNodesKey), [pathNodesKey]);
+  useEffect(() => {
+    setIncidentPath(pathNodesKey ? { nodes: splitKey(pathNodesKey), edges: splitKey(pathEdgesKey) } : null);
+    return () => setIncidentPath(null);
+  }, [pathNodesKey, pathEdgesKey]);
+
+  // Tag filter: matches plus one hop, and the selected incident's path so its
+  // blast radius stays visible whatever the filter. Structure only, so a
+  // live refresh never re-filters.
+  const scope = useMemo(() => (structure ? tagScope(structure, selectedTags) : null), [structure, selectedTags]);
+  const tagKey = idSetKey(selectedTags);
+  const adjacency = useMemo(() => {
+    if (!structure || !fullAdjacency) return null;
+    if (!scope) return fullAdjacency;
+    const ids = new Set(scope.scope);
+    for (const id of pinnedIds) ids.add(id);
+    return buildAdjacency(restrictGraph(structure, ids));
+  }, [structure, fullAdjacency, scope, pinnedIds]);
+
+  const railEntries = useMemo(() => (adjacency ? sortForRail(adjacency, live) : []), [adjacency, live]);
+  const overlays = useMemo(() => nodeOverlays(incidents, scope), [incidents, scope]);
 
   // If the focused service left the graph (deleted, last edge removed), fall
   // back to the most interesting service instead of an empty canvas.
   useEffect(() => {
-    if (!adjacency || !focusId) return;
-    if (!adjacency.byId.has(focusId) && !extraNodes.some((m) => m.id === focusId)) {
+    if (!fullAdjacency || !focusId) return;
+    if (!fullAdjacency.byId.has(focusId) && !extraNodes.some((m) => m.id === focusId)) {
       setFocusId(null);
       showToast('The focused service is no longer in the dependency map', 'info', 3500);
     }
-  }, [adjacency, focusId, extraNodes, showToast]);
+  }, [fullAdjacency, focusId, extraNodes, showToast]);
 
-  const totalServices = graph?.nodes.length ?? 0;
+  const totalServices = adjacency?.byId.size ?? 0;
   const isLargeGraph = totalServices > OVERVIEW_THRESHOLD;
+  // A focus the tag filter hides is set aside, not cleared: it comes back
+  // with the filter.
+  const focusVisible =
+    focusId !== null && (Boolean(adjacency?.byId.has(focusId)) || extraNodes.some((m) => m.id === focusId));
   // Large graphs open focused on the top rail entry (worst state, busiest)
   // instead of an unreadable full render; small graphs keep the old overview.
+  // Ranked on the structure snapshot, not live data: the rail re-sorts on
+  // every refresh, and a default focus that followed it would re-lay out the
+  // map whenever a state changed.
+  const defaultFocusId = useMemo(() => (adjacency ? (sortForRail(adjacency)[0]?.monitor.id ?? null) : null), [adjacency]);
   const effectiveFocusId = showAll
     ? null
-    : (focusId ?? (isLargeGraph ? (railEntries[0]?.monitor.id ?? null) : null));
+    : ((focusVisible ? focusId : null) ?? (isLargeGraph ? defaultFocusId : null));
 
   const flow = useMemo(() => {
     if (!adjacency) return { nodes: [], edges: [] };
@@ -96,30 +151,70 @@ export default function DependencyGraphView({ refreshToken = 0, canWrite = true,
       expandedFrom,
       expandedCounts,
       extraNodes,
+      pinnedIds,
     });
-  }, [adjacency, effectiveFocusId, expandedFrom, expandedCounts, extraNodes]);
+  }, [adjacency, effectiveFocusId, expandedFrom, expandedCounts, extraNodes, pinnedIds]);
 
-  const focusNode = useCallback((id: string) => {
-    setFocusId(id);
+  const resetView = useCallback(() => {
     setShowAll(false);
     setExpandedFrom(new Set());
     setExpandedCounts({});
-    setExtraNodes([]);
   }, []);
 
-  const expandFrontier = useCallback((id: string) => {
-    setExpandedFrom((prev) => new Set(prev).add(id));
-  }, []);
+  const focusNode = useCallback(
+    (id: string) => {
+      setFocusId(id);
+      resetView();
+      setExtraNodes([]);
+      // Moving to another service lets go of the incident (its own root keeps it).
+      setIncidentSel((sel) => (sel && sel.id === id ? sel : null));
+      bumpFit();
+    },
+    [resetView, bumpFit]
+  );
 
-  const expandGroup = useCallback((groupId: string, mode: 'page' | 'all') => {
-    setExpandedCounts((prev) => ({
-      ...prev,
-      [groupId]:
-        mode === 'all'
-          ? Number.MAX_SAFE_INTEGER
-          : (prev[groupId] ?? FAN_THRESHOLD) + EXPAND_PAGE,
-    }));
-  }, []);
+  const selectIncident = useCallback(
+    (rootId: string) => {
+      if (incidentSel?.id === rootId) {
+        setIncidentSel(null);
+        return;
+      }
+      const target = incidents.find((i) => i.rootId === rootId);
+      if (!target) return;
+      setIncidentSel({ id: rootId, name: target.rootName });
+      // A root cause no longer on the map (its edges were removed since the
+      // alert was annotated) cannot be focused; its impacted monitors can.
+      const focus = fullAdjacency?.byId.has(rootId)
+        ? rootId
+        : (target.impactedIds.find((id) => fullAdjacency?.byId.has(id)) ?? null);
+      setFocusId(focus);
+      resetView();
+      bumpFit();
+    },
+    [incidentSel, incidents, fullAdjacency, resetView, bumpFit]
+  );
+
+  const expandFrontier = useCallback(
+    (id: string) => {
+      setExpandedFrom((prev) => new Set(prev).add(id));
+      bumpFit();
+    },
+    [bumpFit]
+  );
+
+  const expandGroup = useCallback(
+    (groupId: string, mode: 'page' | 'all') => {
+      setExpandedCounts((prev) => ({
+        ...prev,
+        [groupId]:
+          mode === 'all'
+            ? Number.MAX_SAFE_INTEGER
+            : (prev[groupId] ?? FAN_THRESHOLD) + EXPAND_PAGE,
+      }));
+      bumpFit();
+    },
+    [bumpFit]
+  );
 
   const actions = useMemo<GraphActions>(
     () => ({ focusNode, expandFrontier, expandGroup }),
@@ -129,56 +224,67 @@ export default function DependencyGraphView({ refreshToken = 0, canWrite = true,
   // Search highlights matches on the canvas without touching the node arrays.
   const matchIds = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q || !graph) return null;
-    return new Set(
-      graph.nodes
-        .filter((n) => n.name.toLowerCase().includes(q) || n.type.toLowerCase().includes(q))
-        .map((n) => n.id)
-    );
-  }, [query, graph]);
+    if (!q || !adjacency) return null;
+    const ids = new Set<string>();
+    for (const n of adjacency.byId.values()) {
+      const m = live.get(n.id) ?? n;
+      if (m.name.toLowerCase().includes(q) || m.type.toLowerCase().includes(q)) ids.add(n.id);
+    }
+    return ids;
+  }, [query, adjacency, live]);
   useEffect(() => {
     setMatches(matchIds);
     return () => setMatches(null);
   }, [matchIds]);
 
-  const onEdgePersisted = useCallback((from: string, to: string) => {
-    setGraph((g) => {
-      if (!g) return g;
-      if (g.edges.some((e) => e.from === from && e.to === to)) return g;
-      return { ...g, edges: [...g.edges, { from, to }] };
-    });
-    // A picker-added monitor that just got wired up is now a real graph node.
-    setExtraNodes((extras) => extras.filter((m) => m.id !== from && m.id !== to));
-  }, []);
+  const onEdgePersisted = useCallback(
+    (from: string, to: string) => {
+      editStructure((g) => {
+        if (g.edges.some((e) => e.from === from && e.to === to)) return g;
+        // A picker-placed monitor that just got wired up becomes a real node
+        // (until the next refresh returns it as one).
+        const placed = extraNodes.filter((m) => (m.id === from || m.id === to) && !g.nodes.some((n) => n.id === m.id));
+        return { ...g, nodes: [...g.nodes, ...placed], edges: [...g.edges, { from, to }] };
+      });
+      setExtraNodes((extras) => extras.filter((m) => m.id !== from && m.id !== to));
+      bumpFit();
+    },
+    [editStructure, extraNodes, bumpFit]
+  );
 
   const onEdgeRemoved = useCallback(
     (from: string, to: string) => {
-      setGraph((g) =>
-        g ? { ...g, edges: g.edges.filter((e) => !(e.from === from && e.to === to)) } : g
-      );
+      editStructure((g) => ({ ...g, edges: g.edges.filter((e) => !(e.from === from && e.to === to)) }));
       // Keep the endpoints on the canvas even if that was their last edge.
-      const orphanCandidates = (graph?.nodes ?? []).filter((n) => n.id === from || n.id === to);
+      const orphanCandidates = (structure?.nodes ?? [])
+        .filter((n) => n.id === from || n.id === to)
+        .map((n) => live.get(n.id) ?? n);
       setExtraNodes((extras) => [
         ...extras,
         ...orphanCandidates.filter((m) => !extras.some((e) => e.id === m.id)),
       ]);
+      bumpFit();
     },
-    [graph]
+    [editStructure, structure, live, bumpFit]
   );
 
-  const onAddExtra = useCallback((monitor: DependencyMonitor) => {
-    setExtraNodes((extras) =>
-      extras.some((m) => m.id === monitor.id) ? extras : [...extras, monitor]
-    );
-  }, []);
+  const onAddExtra = useCallback(
+    (monitor: DependencyGraphNode) => {
+      setExtraNodes((extras) => (extras.some((m) => m.id === monitor.id) ? extras : [...extras, monitor]));
+      bumpFit();
+    },
+    [bumpFit]
+  );
 
   const onClearFocus = useCallback(() => {
     setFocusId(null);
+    setIncidentSel(null);
     // Leaving focus on a large graph means "let me see everything".
     if (isLargeGraph) setShowAll(true);
-  }, [isLargeGraph]);
+    bumpFit();
+  }, [isLargeGraph, bumpFit]);
 
-  if (loading && !graph) {
+  if (!structure && !error) {
     return (
       <div className="glass flex h-[calc(100vh-220px)] items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-500">
@@ -189,28 +295,24 @@ export default function DependencyGraphView({ refreshToken = 0, canWrite = true,
     );
   }
 
-  if (error) {
+  if (!structure || !adjacency) {
     return (
       <Callout
         tone="danger"
         action={
-          <Button variant="ghost" size="xs" onClick={loadGraph}>
+          <Button variant="ghost" size="xs" onClick={() => void liveState.refresh()}>
             Retry
           </Button>
         }
       >
-        {error}
+        {error || 'Something went wrong'}
       </Callout>
     );
   }
 
-  if (!graph || !adjacency) {
-    return null;
-  }
-
   // Nothing declared and nothing placed yet: one empty state with the two
   // ways in, instead of an empty rail, an empty canvas and their chrome.
-  if (graph.nodes.length === 0 && extraNodes.length === 0) {
+  if (structure.nodes.length === 0 && extraNodes.length === 0) {
     return (
       <div className="glass flex min-h-[420px] flex-col items-center justify-center px-6 py-14 text-center">
         <span
@@ -238,53 +340,81 @@ export default function DependencyGraphView({ refreshToken = 0, canWrite = true,
   }
 
   const focusMonitor = effectiveFocusId
-    ? (adjacency.byId.get(effectiveFocusId) ?? extraNodes.find((m) => m.id === effectiveFocusId) ?? null)
+    ? (live.get(effectiveFocusId) ??
+      adjacency.byId.get(effectiveFocusId) ??
+      extraNodes.find((m) => m.id === effectiveFocusId) ??
+      null)
     : null;
-  const downTotal = graph.nodes.filter((n) => n.current_state === 'down').length;
+  let downTotal = 0;
+  for (const id of adjacency.byId.keys()) if ((live.get(id) ?? adjacency.byId.get(id))?.current_state === 'down') downTotal++;
 
   return (
-    <GraphActionsContext.Provider value={actions}>
-      <div className="glass relative flex h-[calc(100vh-220px)] overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setRailOpen((v) => !v)}
-          title={railOpen ? 'Hide service list' : 'Show service list'}
-          className={`${ICON_BUTTON_CLASS} absolute left-2 top-2 z-20 border border-edge-control bg-glass-strong md:hidden`}
-        >
-          <PanelLeft strokeWidth={1.75} />
-        </button>
-        <div
-          className={`${railOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-10 bg-slate-900 shadow-overlay md:static md:flex md:bg-transparent md:shadow-none`}
-        >
-          <ServiceRail
-            entries={railEntries}
-            focusId={effectiveFocusId}
-            query={query}
-            onQueryChange={setQuery}
-            onSelect={focusNode}
-          />
+    <div className="space-y-3">
+      {/* Said once for the page rather than on every impacted node. */}
+      {suppression && !suppression.enabled && incidents.length > 0 && (
+        <Callout tone="info">
+          Dependency suppression is off for this workspace, so monitors impacted by a root cause page as well,
+          unless a monitor turns it on for itself.{' '}
+          <Link href="/settings?tab=channels" className="font-medium text-white underline underline-offset-2">
+            Notification settings
+          </Link>
+        </Callout>
+      )}
+      <IncidentStrip incidents={incidents} selectedId={incident?.rootId ?? null} onSelect={selectIncident} />
+      <GraphActionsContext.Provider value={actions}>
+        <div className="glass relative flex h-[calc(100vh-220px)] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setRailOpen((v) => !v)}
+            title={railOpen ? 'Hide service list' : 'Show service list'}
+            className={`${ICON_BUTTON_CLASS} absolute left-2 top-2 z-20 border border-edge-control bg-glass-strong md:hidden`}
+          >
+            <PanelLeft strokeWidth={1.75} />
+          </button>
+          <div
+            className={`${railOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-10 bg-slate-900 shadow-overlay md:static md:flex md:bg-transparent md:shadow-none`}
+          >
+            <ServiceRail
+              entries={railEntries}
+              focusId={effectiveFocusId}
+              query={query}
+              onQueryChange={setQuery}
+              onSelect={focusNode}
+            />
+          </div>
+          <ReactFlowProvider>
+            <GraphCanvas
+              flowNodes={flow.nodes}
+              flowEdges={flow.edges}
+              live={live}
+              overlays={overlays}
+              fitKey={`${fitSeq}|${layoutSeq}|${tagKey}`}
+              onEditingChange={setEditing}
+              filteredOut={scope !== null && scope.matched.size === 0}
+              totalServices={totalServices}
+              totalLinks={adjacency.edges.length}
+              downTotal={downTotal}
+              focusMonitor={focusMonitor}
+              showAll={showAll}
+              isLargeGraph={isLargeGraph}
+              onClearFocus={onClearFocus}
+              onShowAll={() => {
+                setShowAll(true);
+                bumpFit();
+              }}
+              onExitShowAll={() => {
+                setShowAll(false);
+                bumpFit();
+              }}
+              onEdgePersisted={onEdgePersisted}
+              onEdgeRemoved={onEdgeRemoved}
+              onAddExtra={onAddExtra}
+              canWrite={canWrite}
+              aiAction={renderAIButton?.('xs')}
+            />
+          </ReactFlowProvider>
         </div>
-        <ReactFlowProvider>
-          <GraphCanvas
-            flowNodes={flow.nodes}
-            flowEdges={flow.edges}
-            totalServices={totalServices}
-            totalLinks={adjacency.edges.length}
-            downTotal={downTotal}
-            focusMonitor={focusMonitor}
-            showAll={showAll}
-            isLargeGraph={isLargeGraph}
-            onClearFocus={onClearFocus}
-            onShowAll={() => setShowAll(true)}
-            onExitShowAll={() => setShowAll(false)}
-            onEdgePersisted={onEdgePersisted}
-            onEdgeRemoved={onEdgeRemoved}
-            onAddExtra={onAddExtra}
-            canWrite={canWrite}
-            aiAction={renderAIButton?.('xs')}
-          />
-        </ReactFlowProvider>
-      </div>
-    </GraphActionsContext.Provider>
+      </GraphActionsContext.Provider>
+    </div>
   );
 }

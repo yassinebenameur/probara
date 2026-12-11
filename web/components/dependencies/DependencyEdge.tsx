@@ -28,7 +28,9 @@ function DependencyEdgeImpl({
   selected,
 }: EdgeProps) {
   const { deleteElements } = useReactFlow();
-  const faded = useEdgeVisual(source, target);
+  // On the selected incident's impact path the edge thickens (its colour is
+  // already the upstream's state); everything off the path fades.
+  const visual = useEdgeVisual(source, target);
   const [path, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
@@ -39,8 +41,13 @@ function DependencyEdgeImpl({
   });
 
   return (
-    <g style={{ opacity: faded ? 0.12 : 1, transition: 'opacity var(--dur-fast) var(--ease-standard)' }}>
-      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd as string | undefined} />
+    <g style={{ opacity: visual === 'faded' ? 0.12 : 1, transition: 'opacity var(--dur-fast) var(--ease-standard)' }}>
+      <BaseEdge
+        id={id}
+        path={path}
+        style={visual === 'path' ? { ...style, strokeWidth: 3.5 } : style}
+        markerEnd={markerEnd as string | undefined}
+      />
       {selected && (
         <EdgeLabelRenderer>
           <button
