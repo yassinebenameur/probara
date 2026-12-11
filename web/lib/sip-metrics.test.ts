@@ -114,6 +114,12 @@ test('sipFacts shows the TLS version and the certificate expiry', () => {
   // like the tls_expiry alert it opens.
   assert.equal(sipFacts({ ...base, transport: 'tls', tls }, 14).find((f) => f.key === 'certificate')?.tone, 'warning');
   assert.equal(sipFacts({ ...base, transport: 'tls', tls }, 7).find((f) => f.key === 'certificate')?.tone, undefined);
+
+  // With the monitor id, the row links to the inventory and the fingerprint follows.
+  const linked = sipFacts({ ...base, transport: 'tls', tls: { ...tls, fingerprint_sha256: 'ab01' } }, undefined, undefined, 'm1');
+  assert.equal(linked.find((f) => f.key === 'certificate')?.href, '/certificates?monitor_id=m1');
+  assert.equal(linked.find((f) => f.key === 'fingerprint')?.value, 'AB:01');
+  assert.equal(cert?.href, undefined);
 });
 
 test('certificateExpiryLabel', () => {

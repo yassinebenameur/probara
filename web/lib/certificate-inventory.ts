@@ -23,9 +23,9 @@ export const CHANGED_RECENTLY_DAYS = 7;
 /** The inventory page, optionally on a tab and pre-filtered. */
 export const CERTIFICATES_PATH = '/certificates';
 
-/** Link to the inventory with a monitor's certificates searched for. */
-export function inventoryLinkForMonitor(monitorName: string): string {
-  return `${CERTIFICATES_PATH}?q=${encodeURIComponent(monitorName)}`;
+/** Link to the inventory filtered to one monitor's certificates. */
+export function inventoryLinkForMonitor(monitorId: string): string {
+  return `${CERTIFICATES_PATH}?monitor_id=${encodeURIComponent(monitorId)}`;
 }
 
 /**
@@ -102,20 +102,23 @@ export interface CertificateFilterState {
   q: string;
   expiringSoon: boolean;
   changedRecently: boolean;
+  /** One monitor's certificates (the monitor page links here with it); '' for all. */
+  monitorId: string;
 }
 
-export const NO_CERTIFICATE_FILTER: CertificateFilterState = { q: '', expiringSoon: false, changedRecently: false };
+export const NO_CERTIFICATE_FILTER: CertificateFilterState = { q: '', expiringSoon: false, changedRecently: false, monitorId: '' };
 
 export function hasCertificateFilter(f: CertificateFilterState): boolean {
-  return f.q.trim() !== '' || f.expiringSoon || f.changedRecently;
+  return f.q.trim() !== '' || f.expiringSoon || f.changedRecently || f.monitorId !== '';
 }
 
-/** Reads `?q=`, `?expiring=1` and `?changed=1` (the page's deep links). */
+/** Reads `?q=`, `?expiring=1`, `?changed=1` and `?monitor_id=` (the page's deep links). */
 export function parseCertificateFilter(params: URLSearchParams): CertificateFilterState {
   return {
     q: params.get('q') ?? '',
     expiringSoon: params.get('expiring') === '1',
     changedRecently: params.get('changed') === '1',
+    monitorId: (params.get('monitor_id') ?? '').trim(),
   };
 }
 
@@ -126,6 +129,7 @@ export function formatCertificateFilter(f: CertificateFilterState, params: URLSe
   set('q', f.q.trim() || null);
   set('expiring', f.expiringSoon ? '1' : null);
   set('changed', f.changedRecently ? '1' : null);
+  set('monitor_id', f.monitorId || null);
   return next;
 }
 

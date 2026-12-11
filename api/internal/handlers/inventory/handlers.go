@@ -52,7 +52,8 @@ func daysParam(r *http.Request, name string) (*int, error) {
 
 // ListCertificates handles GET /api/v1/inventory/certificates: the distinct
 // certificates in use, soonest expiry first, optionally filtered by
-// ?expiring_within_days=, ?changed_within_days= and ?q=.
+// ?expiring_within_days=, ?changed_within_days=, ?q= and ?monitor_id= (404
+// when that monitor is not the workspace's).
 func (h *Handlers) ListCertificates(w http.ResponseWriter, r *http.Request) {
 	tenantID, ok := httpx.TenantID(w, r)
 	if !ok {
@@ -69,8 +70,20 @@ func (h *Handlers) ListCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter.Query = r.URL.Query().Get("q")
+	if raw := strings.TrimSpace(r.URL.Query().Get("monitor_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			apierrors.WriteValidationError(w, "monitor_id must be a monitor ID")
+			return
+		}
+		filter.MonitorID = &id
+	}
 	page, size := httpx.PageWithLimits(r, certinventory.DefaultPageSize, certinventory.MaxPageSize)
 	result, err := certinventory.ListCertificates(r.Context(), h.db, tenantID, filter, page, size, h.now())
+	if errors.Is(err, certinventory.ErrNotFound) {
+		apierrors.WriteNotFoundError(w, "monitor not found")
+		return
+	}
 	if err != nil {
 		h.fail(w, "list certificate inventory", tenantID, uuid.Nil, err)
 		return

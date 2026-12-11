@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -256,6 +257,26 @@ func TestExtractFixtures(t *testing.T) {
 				t.Fatalf("ExtractRaw = %s, want %s.tls = %s", got, tt.want, envelope["tls"])
 			}
 		})
+	}
+}
+
+// ExtractTop is Extract after one top-level parse: same answer on every
+// pin fixture.
+func TestExtractTopMatchesExtract(t *testing.T) {
+	for _, tt := range pinFixtures {
+		want := Extract(json.RawMessage(tt.raw))
+		got := ExtractTop(TopLevel(json.RawMessage(tt.raw)))
+		if (want == nil) != (got == nil) || (want != nil && !reflect.DeepEqual(*want, *got)) {
+			t.Errorf("%s: ExtractTop = %+v, Extract = %+v", tt.name, got, want)
+		}
+	}
+	for _, raw := range []string{"", "null", "[]", "{", `"x"`} {
+		if TopLevel(json.RawMessage(raw)) != nil || ExtractTop(TopLevel(json.RawMessage(raw))) != nil {
+			t.Errorf("TopLevel(%q) != nil", raw)
+		}
+	}
+	if got := Types(); len(got) != len(MetricsPaths) || got[0] != "http" || got[len(got)-1] != "rabbitmq" {
+		t.Errorf("Types() = %v", got)
 	}
 }
 

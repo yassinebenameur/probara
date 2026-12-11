@@ -94,12 +94,18 @@ test('locations: default fleet label and the disagreement hint', () => {
 test('filter deep links round-trip and keep the tab', () => {
   const params = new URLSearchParams('tab=certificates&q=shop&expiring=1');
   const f = parseCertificateFilter(params);
-  assert.deepEqual(f, { q: 'shop', expiringSoon: true, changedRecently: false });
+  assert.deepEqual(f, { q: 'shop', expiringSoon: true, changedRecently: false, monitorId: '' });
   assert.equal(hasCertificateFilter(f), true);
-  const next = formatCertificateFilter({ q: ' ', expiringSoon: false, changedRecently: true }, params);
+  const next = formatCertificateFilter({ q: ' ', expiringSoon: false, changedRecently: true, monitorId: '' }, params);
   assert.equal(next.toString(), 'tab=certificates&changed=1');
   assert.equal(hasCertificateFilter(parseCertificateFilter(new URLSearchParams())), false);
-  assert.equal(inventoryLinkForMonitor('a b&c'), '/certificates?q=a%20b%26c');
+  // The monitor page's link filters by id, never by a name search.
+  const link = inventoryLinkForMonitor('0b6c1f7e-1c3a-4c38-9d2a-5f0e1e2a3b4c');
+  assert.equal(link, '/certificates?monitor_id=0b6c1f7e-1c3a-4c38-9d2a-5f0e1e2a3b4c');
+  const byMonitor = parseCertificateFilter(new URLSearchParams(link.split('?')[1]));
+  assert.equal(byMonitor.monitorId, '0b6c1f7e-1c3a-4c38-9d2a-5f0e1e2a3b4c');
+  assert.equal(hasCertificateFilter(byMonitor), true);
+  assert.equal(formatCertificateFilter({ ...byMonitor, monitorId: '' }, new URLSearchParams(link.split('?')[1])).toString(), '');
 });
 
 function domain(partial: Partial<DomainRegistration> = {}): DomainRegistration {

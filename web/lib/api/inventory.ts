@@ -8,6 +8,7 @@ export interface CertificateInventoryParams {
   expiring_within_days?: number;
   changed_within_days?: number;
   q?: string;
+  monitor_id?: string;
   page?: number;
   page_size?: number;
 }
@@ -20,6 +21,7 @@ export async function getCertificateInventory(params?: CertificateInventoryParam
       expiring_within_days: params?.expiring_within_days,
       changed_within_days: params?.changed_within_days,
       q: params?.q || undefined,
+      monitor_id: params?.monitor_id,
       page: params?.page,
       page_size: params?.page_size,
     })

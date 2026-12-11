@@ -17,28 +17,32 @@ import type { CheckResult, Monitor, SIPMonitorConfig } from '@/lib/types';
 // SIP ones lib/sip-metrics.ts. Interval and timeout
 // live in the page header. Empty when the type has nothing to add, so the
 // panel is not rendered at all.
+function FactLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className={`rounded-sm underline decoration-current/40 underline-offset-2 hover:text-cyan-300 ${FOCUS_RING}`}>
+      {children}
+    </Link>
+  );
+}
+
 export function serverFactRows(monitor: Monitor, results: CheckResult[]): ReactNode[] {
   const rows: ReactNode[] = [];
   for (const fact of serverFacts(monitor, results)) {
     rows.push(
       <DetailRow key={fact.key} label={fact.label} tone={fact.tone}>
-        {fact.href ? (
-          <Link href={fact.href} className={`rounded-sm underline decoration-current/40 underline-offset-2 hover:text-cyan-300 ${FOCUS_RING}`}>
-            {fact.value}
-          </Link>
-        ) : (
-          fact.value
-        )}
+        {fact.href ? <FactLink href={fact.href}>{fact.value}</FactLink> : fact.value}
       </DetailRow>
     );
   }
   if (monitor.type === 'sip') {
     const sip = latestSIPMetrics(results);
     const config = monitor.config as SIPMonitorConfig;
-    for (const fact of sip ? sipFacts(sip, config.tls_min_days_valid, config.call?.media) : []) {
+    for (const fact of sip ? sipFacts(sip, config.tls_min_days_valid, config.call?.media, monitor.id) : []) {
       rows.push(
         <DetailRow key={fact.key} label={fact.label} tone={fact.tone}>
-          {fact.copyable ? (
+          {fact.href ? (
+            <FactLink href={fact.href}>{fact.value}</FactLink>
+          ) : fact.copyable ? (
             <CopyableTarget value={fact.value} label={fact.label} href={null} size="xs" className="min-w-0 justify-end" />
           ) : fact.tip ? (
             // Only the text truncates: the row's value cell clips, and the

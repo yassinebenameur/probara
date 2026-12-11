@@ -144,6 +144,9 @@ type CertificateFilter struct {
 	// ChangedWithinDays keeps certificates that replaced another on one of
 	// their monitors within this many days.
 	ChangedWithinDays *int
+	// MonitorID keeps the certificates one monitor sees; ListCertificates
+	// answers ErrNotFound when it is not one of the workspace's monitors.
+	MonitorID *uuid.UUID
 }
 
 // CertificatePage is one page of ListCertificates, soonest expiry first.
@@ -153,6 +156,8 @@ type CertificatePage struct {
 	PageSize int                `json:"page_size"`
 	Total    int                `json:"total"`
 	Summary  CertificateSummary `json:"summary"`
+	// Monitor is the monitor_id filter's monitor, when one is set.
+	Monitor *MonitorRef `json:"monitor,omitempty"`
 }
 
 // HistoryEntry is one certificate a monitor has seen, newest first.
@@ -161,7 +166,8 @@ type HistoryEntry struct {
 	ServerName  string    `json:"server_name,omitempty"`
 	FirstSeenAt time.Time `json:"first_seen_at"`
 	LastSeenAt  time.Time `json:"last_seen_at"`
-	// Current: some location's latest sighting is this certificate.
+	// Current: in use, i.e. the latest sighting of a location the monitor
+	// runs at, within the in-use window (InUseSinceSQL).
 	Current   bool          `json:"current"`
 	Locations []LocationRef `json:"locations"`
 }
@@ -270,9 +276,39 @@ type sighting struct {
 	previous        *PreviousCertificate
 }
 
-const certificateColumns = `mc.fingerprint, mc.fingerprint_derived, mc.subject, mc.issuer, mc.serial_number, mc.dns_names,
-	mc.not_before, mc.not_after, mc.chain_not_after, mc.chain_expiring_subject, mc.server_name,
-	mc.first_seen_at, mc.last_seen_at, mc.current_locations`
+// certificateColumns are scanCertificate's columns, read from liveCertificatesCTE's
+// rows (alias c), the in-use locations last.
+const certificateColumns = `c.fingerprint, c.fingerprint_derived, c.subject, c.issuer, c.serial_number, c.dns_names,
+	c.not_before, c.not_after, c.chain_not_after, c.chain_expiring_subject, c.server_name,
+	c.first_seen_at, c.last_seen_at, c.live_locations`
+
+// liveCertificatesCTE defines "certs": the certificate rows of tenant $1's
+// live monitors (narrowed by monitorFilter, a SQL condition on m) with their
+// monitor and live_locations, the locations whose latest sighting a row is,
+// among those the monitor runs at now (AssignedLocationsSQL), and none once
+// the row is older than the in-use window (InUseSinceSQL). A row with live
+// locations is in use; the writer clears pointers only when a location
+// reports otherwise, so this is what keeps a monitor that moved locations,
+// dropped TLS or stopped running from counting a certificate as in use.
+func liveCertificatesCTE(monitorFilter string) string {
+	return `WITH mon AS (
+		SELECT m.id, m.name, m.type, m.current_state, m.enabled,
+			m.config ->> 'tls_min_days_valid' AS tls_min_days_valid,
+			` + InUseSinceSQL("m.interval_seconds") + ` AS in_use_since,
+			` + AssignedLocationsSQL("m.id") + ` AS assigned
+		FROM monitors m
+		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL AND ` + monitorFilter + `
+		  AND EXISTS (SELECT 1 FROM monitor_certificates x WHERE x.monitor_id = m.id)
+	), certs AS (
+		SELECT mc.*, mon.name, mon.type, mon.current_state, mon.enabled, mon.tls_min_days_valid,
+			CASE WHEN mc.last_seen_at >= mon.in_use_since
+				THEN ARRAY(SELECT l FROM unnest(mc.current_locations) l WHERE l = ANY(mon.assigned))
+				ELSE '{}'::uuid[] END AS live_locations
+		FROM monitor_certificates mc
+		JOIN mon ON mon.id = mc.monitor_id
+		WHERE mc.tenant_id = $1
+	)`
+}
 
 func scanCertificate(scan func(dest ...interface{}) error, f *certificateFields, serverName *string, firstSeen, lastSeen *time.Time, locations *[]uuid.UUID, extra ...interface{}) error {
 	var notBefore, notAfter, chainNotAfter sql.NullTime
@@ -301,23 +337,32 @@ const monitorColumns = `m.id, m.name, m.type, m.current_state, m.enabled`
 // monitors see now, with the monitors and locations that see each, soonest
 // expiry first; filter narrows the items, the summary counts them all.
 func ListCertificates(ctx context.Context, q Querier, tenantID uuid.UUID, filter CertificateFilter, page, pageSize int, now time.Time) (*CertificatePage, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT `+certificateColumns+`, `+monitorColumns+`, m.config ->> 'tls_min_days_valid',
+	// The monitor filter narrows the items, never the summary, so it is
+	// applied after grouping (filterCertificates) like the others.
+	var monitor *MonitorRef
+	if filter.MonitorID != nil {
+		ref, _, err := monitorRef(ctx, q, tenantID, *filter.MonitorID, "tls_min_days_valid")
+		if err != nil {
+			return nil, err
+		}
+		monitor = &ref
+	}
+	rows, err := q.QueryContext(ctx, liveCertificatesCTE("TRUE")+`
+		SELECT `+certificateColumns+`, c.monitor_id, c.name, c.type, c.current_state, c.enabled, c.tls_min_days_valid,
 			prev.fingerprint, prev.subject, prev.issuer, prev.not_after
-		FROM monitor_certificates mc
-		JOIN monitors m ON m.id = mc.monitor_id AND m.tenant_id = mc.tenant_id AND m.deleted_at IS NULL
+		FROM certs c
 		-- The certificate this one replaced: the most recently seen of the
 		-- monitor's earlier ones no location uses any more.
 		LEFT JOIN LATERAL (
 			SELECT p.fingerprint, p.subject, p.issuer, p.not_after
-			FROM monitor_certificates p
-			WHERE p.monitor_id = mc.monitor_id
-			  AND cardinality(p.current_locations) = 0
-			  AND p.first_seen_at < mc.first_seen_at
+			FROM certs p
+			WHERE p.monitor_id = c.monitor_id
+			  AND cardinality(p.live_locations) = 0
+			  AND p.first_seen_at < c.first_seen_at
 			ORDER BY p.last_seen_at DESC
 			LIMIT 1
 		) prev ON TRUE
-		WHERE mc.tenant_id = $1 AND cardinality(mc.current_locations) > 0`, tenantID)
+		WHERE cardinality(c.live_locations) > 0`, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list certificates: %w", err)
 	}
@@ -351,7 +396,7 @@ func ListCertificates(ctx context.Context, q Querier, tenantID uuid.UUID, filter
 	}
 
 	all := groupCertificates(sightings, names, now)
-	result := &CertificatePage{Page: page, PageSize: pageSize, Summary: summarize(all, now)}
+	result := &CertificatePage{Page: page, PageSize: pageSize, Summary: summarize(all, now), Monitor: monitor}
 	filtered := filterCertificates(all, filter, now)
 	result.Total = len(filtered)
 	result.Items = pageOf(filtered, page, pageSize)
@@ -507,9 +552,21 @@ func filterCertificates(all []Certificate, f CertificateFilter, now time.Time) [
 		if query != "" && !certificateMatches(c, query) {
 			continue
 		}
+		if f.MonitorID != nil && !seenBy(c, *f.MonitorID) {
+			continue
+		}
 		out = append(out, c)
 	}
 	return out
+}
+
+func seenBy(c Certificate, monitorID uuid.UUID) bool {
+	for _, use := range c.Monitors {
+		if use.Monitor.ID == monitorID {
+			return true
+		}
+	}
+	return false
 }
 
 func certificateMatches(c Certificate, query string) bool {
@@ -560,11 +617,10 @@ func CertificateHistoryFor(ctx context.Context, q Querier, tenantID, monitorID u
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, liveCertificatesCTE("m.id = $2")+`
 		SELECT `+certificateColumns+`
-		FROM monitor_certificates mc
-		WHERE mc.monitor_id = $1 AND mc.tenant_id = $2
-		ORDER BY cardinality(mc.current_locations) > 0 DESC, mc.last_seen_at DESC, mc.first_seen_at DESC`, monitorID, tenantID)
+		FROM certs c
+		ORDER BY cardinality(c.live_locations) > 0 DESC, c.last_seen_at DESC, c.first_seen_at DESC`, tenantID, monitorID)
 	if err != nil {
 		return nil, fmt.Errorf("certificate history: %w", err)
 	}

@@ -94,3 +94,43 @@ func TestIngestInventoryFailureDoesNotFailIngestion(t *testing.T) {
 		t.Fatalf("result_inventory_errors_total = %v, want 1", got)
 	}
 }
+
+// The ingest passes the result's status: a later successful result without a
+// certificate (TLS turned off) takes the certificate out of use, a failed
+// one does not.
+func TestIngestPlaintextSuccessClearsInventoryLocation(t *testing.T) {
+	ctx := context.Background()
+	dbClient, cleanup := testutil.SetupPostgresDB(ctx, t)
+	defer cleanup()
+	tenantID := testutil.InsertTenant(ctx, t, dbClient, "ingest-inventory-clear")
+	monitorID := testutil.InsertHTTPMonitor(ctx, t, dbClient, tenantID, "API")
+	i := newTestIngest(t, dbClient, nil)
+
+	send := func(status, metrics string) {
+		t.Helper()
+		m := monitorMessage(tenantID, monitorID, status)
+		if metrics != "" {
+			m.MetricsData = json.RawMessage(metrics)
+		}
+		if err := i.handleMessage(ctx, testMessage(mustMarshal(t, m))); err != nil {
+			t.Fatalf("handleMessage(%s): %v", status, err)
+		}
+	}
+	pointers := func() int {
+		t.Helper()
+		var n int
+		if err := dbClient.QueryRowContext(ctx, `SELECT cardinality(current_locations) FROM monitor_certificates WHERE monitor_id = $1`, monitorID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	send("success", inventoryCertMetrics)
+	send("failure", "")
+	if pointers() != 1 {
+		t.Fatal("a failed result cleared the certificate's location")
+	}
+	send("success", `{"http":{"status_code":200}}`)
+	if pointers() != 0 {
+		t.Fatal("a successful result without a certificate left it in use")
+	}
+}

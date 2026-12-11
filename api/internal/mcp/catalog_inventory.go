@@ -20,21 +20,23 @@ func inventoryTools() []spec {
 				"expires first). Each entry lists the monitors and locations that see it, each monitor's " +
 				"tls_min_days_valid, certificates_in_use (above 1: its locations see different certificates), and " +
 				"changed_at plus the previous certificate when this one replaced another. summary counts the whole " +
-				"inventory before filters. Rows appear as checks run; types that record certificates: those whose " +
-				"results carry a tls snapshot (HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, WSS, PostgreSQL, MySQL, " +
-				"MongoDB, RabbitMQ and more).",
+				"inventory before filters. A certificate is in use while a location the monitor runs at last saw it, within " +
+				"max(24 h, 3 monitor intervals). Rows appear as checks run; types that record certificates: those " +
+				"whose results carry a tls snapshot (HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, WSS, PostgreSQL, " +
+				"MySQL, MongoDB, RabbitMQ and more).",
 			Method: http.MethodGet, Route: "/inventory/certificates",
 			Query: append([]param{
 				{Name: "expiring_within_days", Type: "integer", Description: "Only certificates with at most this many days left (expired ones included), 0-3650."},
 				{Name: "changed_within_days", Type: "integer", Description: "Only certificates that replaced another on one of their monitors within this many days, 0-3650."},
 				{Name: "q", Description: "Case-insensitive match on subject, issuer, DNS name, fingerprint or monitor name."},
+				{Name: "monitor_id", Description: "Only the certificates this monitor sees (the response names it in monitor); 404 when it is not one of the workspace's monitors."},
 			}, paging...),
 		},
 		{
 			Name:  "get_monitor_certificate_history",
 			Title: "Get monitor certificate history",
-			Description: "Every certificate one monitor has seen, in use first (current: some location's latest " +
-				"sighting), then by last sighting: when each was first and last seen, by which locations, and its " +
+			Description: "Every certificate one monitor has seen, in use first (current: the latest sighting of a " +
+				"location the monitor runs at, within max(24 h, 3 monitor intervals)), then by last sighting: when each was first and last seen, by which locations, and its " +
 				"expiry. Each monitor keeps the certificates in use plus its most recent earlier ones, up to " +
 				"history_cap.",
 			Method: http.MethodGet, Route: "/inventory/certificates/{monitor_id}/history",

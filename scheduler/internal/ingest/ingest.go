@@ -466,14 +466,16 @@ func (i *Ingest) handleMessage(ctx context.Context, msg *queue.Message) error {
 }
 
 // recordInventory adds a persisted monitor result's certificate and domain
-// registration to the inventory (shared/certinventory). Only observations of
-// the target count: platform rows (expired jobs) observed nothing, and config
-// tests (POST /monitors/test) never reach the ingest. A run-now result is a
-// real check of the saved monitor and counts. The write is best effort: an
-// error is logged and counted, never returned, so it can neither fail nor
-// redeliver the result.
+// registration to the inventory (shared/certinventory), or records that its
+// location sees no certificate any more; every monitor result goes there,
+// metrics or not (the package doc states the per-result cost). Only
+// observations of the target count: platform rows (expired jobs) observed
+// nothing, and config tests (POST /monitors/test) never reach the ingest. A
+// run-now result is a real check of the saved monitor and counts. The write
+// is best effort: an error is logged and counted, never returned, so it can
+// neither fail nor redeliver the result.
 func (i *Ingest) recordInventory(ctx context.Context, logEntry *logrus.Entry, m models.CheckResultMessage, ids monitorResult) {
-	if m.ResultSource != string(models.ResultSourceMonitor) || len(m.MetricsData) == 0 || i.observeInventory == nil {
+	if m.ResultSource != string(models.ResultSourceMonitor) || i.observeInventory == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, inventoryWriteTimeout)
@@ -482,6 +484,7 @@ func (i *Ingest) recordInventory(ctx context.Context, logEntry *logrus.Entry, m 
 		TenantID:    ids.TenantID,
 		MonitorID:   ids.MonitorID,
 		LocationID:  ids.LocationID,
+		Status:      m.Status,
 		MetricsData: m.MetricsData,
 	})
 	if err != nil {

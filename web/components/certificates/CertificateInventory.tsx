@@ -98,12 +98,12 @@ export default function CertificateInventory({ initialFilter }: { initialFilter:
     return () => window.clearTimeout(timer);
   }, [filter.q, query]);
 
-  const { expiringSoon, changedRecently } = filter;
+  const { expiringSoon, changedRecently, monitorId } = filter;
   useEffect(() => {
     const url = new URL(window.location.href);
-    url.search = formatCertificateFilter({ q: query, expiringSoon, changedRecently }, url.searchParams).toString();
+    url.search = formatCertificateFilter({ q: query, expiringSoon, changedRecently, monitorId }, url.searchParams).toString();
     window.history.replaceState(null, '', url);
-  }, [query, expiringSoon, changedRecently]);
+  }, [query, expiringSoon, changedRecently, monitorId]);
 
   const load = useCallback(
     () =>
@@ -111,10 +111,11 @@ export default function CertificateInventory({ initialFilter }: { initialFilter:
         q: query,
         expiring_within_days: expiringSoon ? EXPIRING_SOON_DAYS : undefined,
         changed_within_days: changedRecently ? CHANGED_RECENTLY_DAYS : undefined,
+        monitor_id: monitorId || undefined,
         page,
         page_size: PAGE_SIZE,
       }),
-    [query, expiringSoon, changedRecently, page]
+    [query, expiringSoon, changedRecently, monitorId, page]
   );
   const { data, loading, error, reload } = useAsyncData<CertificateInventoryPage>(load, EMPTY_PAGE, 'Failed to load certificates');
   const [loaded, setLoaded] = useState(false);
@@ -130,6 +131,13 @@ export default function CertificateInventory({ initialFilter }: { initialFilter:
     setPage(1);
     setFilter(NO_CERTIFICATE_FILTER);
   };
+  const clearMonitor = () => {
+    setPage(1);
+    setFilter((f) => ({ ...f, monitorId: '' }));
+  };
+  // The API names the filtered monitor; until it answers (or when it
+  // refused the id) the chip says so without one.
+  const monitorName = monitorId && data.monitor?.id === monitorId ? data.monitor.name : '';
   const filtered = hasCertificateFilter(filter);
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
 
@@ -171,6 +179,18 @@ export default function CertificateInventory({ initialFilter }: { initialFilter:
         <FilterChip selected={changedRecently} onClick={() => toggle('changedRecently')}>
           Recently changed
         </FilterChip>
+        {monitorId && (
+          <FilterChip
+            selected
+            icon={<X strokeWidth={1.75} />}
+            onClick={clearMonitor}
+            // An applied filter that removes itself, not a toggle.
+            aria-pressed={undefined}
+            aria-label={`Remove the monitor filter${monitorName ? ` (${monitorName})` : ''}`}
+          >
+            Monitor{monitorName ? `: ${monitorName}` : ''}
+          </FilterChip>
+        )}
         {filtered && (
           <Button variant="ghost" size="xs" icon={<X strokeWidth={1.75} />} onClick={clear}>
             Clear filters

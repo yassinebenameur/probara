@@ -103,7 +103,15 @@ func TestInventoryHandlers(t *testing.T) {
 	if page := (certinventory.CertificatePage{}); get(tenantA, "/inventory/certificates?page=2&page_size=1", &page) == http.StatusOK && page.Total != 2 {
 		t.Errorf("paged total = %d, want 2", page.Total)
 	}
-	for _, bad := range []string{"expiring_within_days=-1", "expiring_within_days=soon", "changed_within_days=99999"} {
+	page = certinventory.CertificatePage{}
+	if code := get(tenantA, "/inventory/certificates?monitor_id="+later.String(), &page); code != http.StatusOK ||
+		fingerprints(page) != "bb," || page.Monitor == nil || page.Monitor.Name != "website" || page.Summary.Total != 2 {
+		t.Fatalf("monitor_id filter = %d %s %+v", code, fingerprints(page), page.Monitor)
+	}
+	if code := get(tenantA, "/inventory/certificates?monitor_id="+foreign.String(), nil); code != http.StatusNotFound {
+		t.Fatalf("monitor_id of another workspace = %d, want 404", code)
+	}
+	for _, bad := range []string{"expiring_within_days=-1", "expiring_within_days=soon", "changed_within_days=99999", "monitor_id=nope"} {
 		if code := get(tenantA, "/inventory/certificates?"+bad, nil); code != http.StatusBadRequest {
 			t.Errorf("?%s = %d, want 400", bad, code)
 		}

@@ -239,7 +239,7 @@ export const API_PAGE: DocPage = {
             ["Mesh history", "`source`, `target`, and `hours`"],
             [
               "Certificate inventory",
-              "`expiring_within_days` and `changed_within_days` (whole days, 0 to 3650; anything else is a 400), `q`, `page`, `page_size` (default 50, max 200); soonest expiry first",
+              "`expiring_within_days` and `changed_within_days` (whole days, 0 to 3650; anything else is a 400), `q`, `monitor_id` (one monitor's certificates; 404 for a monitor of another workspace), `page`, `page_size` (default 50, max 200); soonest expiry first",
             ],
             [
               "Dashboard",

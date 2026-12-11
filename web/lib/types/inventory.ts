@@ -85,13 +85,15 @@ export interface CertificateInventoryPage {
   total: number;
   /** Counts over the whole inventory, before filters. */
   summary: CertificateSummary;
+  /** The monitor_id filter's monitor, when one is set. */
+  monitor?: InventoryMonitor;
 }
 
 export interface CertificateHistoryEntry extends InventoryCertificateFields {
   server_name?: string;
   first_seen_at: string;
   last_seen_at: string;
-  /** Some location's latest sighting. */
+  /** In use: the latest sighting of a location the monitor runs at, recently enough. */
   current: boolean;
   locations: InventoryLocation[];
 }

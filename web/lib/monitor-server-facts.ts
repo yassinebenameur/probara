@@ -177,7 +177,7 @@ function certificateFacts(monitor: Monitor, tls: TLSCertInfo | undefined, minDay
       label: 'Certificate',
       value,
       tone: certificateExpiryWarns(tls, minDaysValid) ? 'warning' : undefined,
-      href: inventoryLinkForMonitor(monitor.name),
+      href: inventoryLinkForMonitor(monitor.id),
     },
   ];
   if (tls.fingerprint_sha256) {

@@ -229,8 +229,9 @@ func isSelfSigned(c *x509.Certificate) bool {
 // "both" fixture and keeps the two readers deterministic.
 //
 // It is also what the certificate inventory covers (shared/certinventory
-// reads every result through Extract), so a type appended here shows up
-// there with no other change.
+// reads every result through ExtractTop, and Types says which monitor types
+// record a certificate at all), so a type appended here shows up there with
+// no other change.
 var MetricsPaths = [][]string{
 	{"http", "tls"},
 	{"sip", "tls"},
@@ -289,6 +290,51 @@ func Extract(raw json.RawMessage) *Info {
 		return nil
 	}
 	return &info
+}
+
+// TopLevel decodes the top level of a metrics_data document once, for
+// callers that read several snapshots from it (ExtractTop here,
+// domainexpiry.ExtractTop). nil for empty, invalid or non-object input.
+func TopLevel(raw json.RawMessage) map[string]json.RawMessage {
+	if !isObject(raw) {
+		return nil
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return nil
+	}
+	return top
+}
+
+// ExtractTop is Extract over a document whose top level TopLevel already
+// decoded: the same path rule, without re-parsing the top level per path.
+func ExtractTop(top map[string]json.RawMessage) *Info {
+	for _, path := range MetricsPaths {
+		envelope, ok := top[path[0]]
+		if !ok {
+			continue
+		}
+		obj := lookup(envelope, path[1:])
+		if obj == nil {
+			continue
+		}
+		var info Info
+		if err := json.Unmarshal(obj, &info); err != nil {
+			return nil
+		}
+		return &info
+	}
+	return nil
+}
+
+// Types lists the result envelopes (monitor types) that can carry a
+// certificate: the first step of every MetricsPaths entry, in order.
+func Types() []string {
+	out := make([]string, 0, len(MetricsPaths))
+	for _, path := range MetricsPaths {
+		out = append(out, path[0])
+	}
+	return out
 }
 
 // lookup walks path through nested objects and returns the value there when

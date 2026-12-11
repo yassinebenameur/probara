@@ -128,7 +128,7 @@ test('serverFacts: the certificate row names an intermediate that expires first,
       label: 'Certificate',
       value: `intermediate CN=Example CA 2 expires in 9 days (${formatDate('2026-11-25T00:00:00Z')})`,
       tone: 'warning',
-      href: '/certificates?q=m1',
+      href: '/certificates?monitor_id=m1',
     },
   ]);
 
@@ -138,7 +138,7 @@ test('serverFacts: the certificate row names an intermediate that expires first,
     result('b', { http: { tls: { subject: 'CN=a.example', not_after: '2027-06-01T00:00:00Z', days_until_expiry: 200 } } }),
   ]);
   assert.deepEqual(http, [
-    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined, href: '/certificates?q=m1' },
+    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined, href: '/certificates?monitor_id=m1' },
   ]);
 });
 
@@ -149,7 +149,7 @@ test('serverFacts: any type that records a certificate shows it, with its finger
     label: 'Certificate',
     value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`,
     tone: undefined,
-    href: '/certificates?q=m1',
+    href: '/certificates?monitor_id=m1',
   };
   const fingerprint = { key: 'fingerprint', label: 'SHA-256', value: 'AB:01' };
   assert.deepEqual(serverFacts(monitor('postgres'), [result('a', { postgres: { product: 'PostgreSQL', tls } })]), [

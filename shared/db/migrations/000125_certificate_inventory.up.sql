@@ -63,99 +63,11 @@ CREATE TABLE monitor_domain_registrations (
 
 CREATE INDEX idx_monitor_domain_registrations_tenant ON monitor_domain_registrations (tenant_id);
 
--- Backfill, so the inventory is not empty until every monitor has run again.
--- Before this release only http, sip and tcp recorded certificates; each such
--- monitor that uses TLS contributes its newest certificate of the last 24
--- hours, found by one LATERAL probe per monitor down
--- idx_check_results_monitor_id_created_at (the alerter's tls_expiry read; a
--- DISTINCT ON over many monitors would sort their whole history). The rows
--- carry no fingerprint, so they take the derived identity.
-WITH latest AS (
-    SELECT m.tenant_id, m.id AS monitor_id, cr.location_id, cr.created_at, cr.cert
-    FROM monitors m
-    CROSS JOIN LATERAL (
-        SELECT c.location_id, c.created_at,
-            COALESCE(
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{http,tls}') = 'object' THEN c.metrics_data #> '{http,tls}' END,
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{sip,tls}') = 'object' THEN c.metrics_data #> '{sip,tls}' END,
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{tcp,tls}') = 'object' THEN c.metrics_data #> '{tcp,tls}' END
-            ) AS cert
-        FROM check_results c
-        WHERE c.monitor_id = m.id
-          AND c.result_source = 'monitor'
-          AND c.created_at > NOW() - INTERVAL '24 hours'
-          AND COALESCE(
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{http,tls}') = 'object' THEN c.metrics_data #> '{http,tls}' END,
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{sip,tls}') = 'object' THEN c.metrics_data #> '{sip,tls}' END,
-                CASE WHEN jsonb_typeof(c.metrics_data #> '{tcp,tls}') = 'object' THEN c.metrics_data #> '{tcp,tls}' END
-              ) IS NOT NULL
-        ORDER BY c.created_at DESC
-        LIMIT 1
-    ) cr
-    WHERE m.deleted_at IS NULL
-      AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = m.tenant_id AND t.deleted_at IS NULL)
-      AND (
-            (m.type = 'http' AND m.config ->> 'url' ILIKE 'https://%')
-         OR (m.type = 'sip' AND m.config ->> 'transport' = 'tls')
-         OR (m.type = 'tcp' AND m.config ->> 'use_tls' = 'true')
-      )
-), snapshot AS (
-    SELECT tenant_id, monitor_id, location_id, created_at,
-        COALESCE(cert ->> 'issuer', '') AS issuer,
-        COALESCE(cert ->> 'serial_number', '') AS serial_number,
-        COALESCE(cert ->> 'subject', '') AS subject,
-        COALESCE(cert ->> 'server_name', '') AS server_name,
-        COALESCE(cert ->> 'chain_expiring_subject', '') AS chain_expiring_subject,
-        CASE WHEN jsonb_typeof(cert -> 'dns_names') = 'array'
-             THEN ARRAY(SELECT jsonb_array_elements_text(cert -> 'dns_names')) ELSE '{}'::text[] END AS dns_names,
-        CASE WHEN cert ->> 'not_before' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' THEN (cert ->> 'not_before')::timestamptz END AS not_before,
-        CASE WHEN cert ->> 'not_after' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' THEN (cert ->> 'not_after')::timestamptz END AS not_after,
-        CASE WHEN cert ->> 'chain_not_after' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' THEN (cert ->> 'chain_not_after')::timestamptz END AS chain_not_after
-    FROM latest
-)
-INSERT INTO monitor_certificates (
-    tenant_id, monitor_id, fingerprint, fingerprint_derived, subject, issuer, serial_number, dns_names,
-    not_before, not_after, chain_not_after, chain_expiring_subject, server_name,
-    first_seen_at, last_seen_at, last_seen_location_id, current_locations
-)
-SELECT tenant_id, monitor_id,
-    'issuer-serial:' || encode(sha256(convert_to(issuer || E'\n' || serial_number, 'UTF8')), 'hex'),
-    TRUE, subject, issuer, serial_number, dns_names,
-    not_before, not_after, chain_not_after, chain_expiring_subject, server_name,
-    created_at, created_at, location_id,
-    ARRAY[COALESCE(location_id, '00000000-0000-0000-0000-000000000000'::uuid)]
-FROM snapshot
-WHERE serial_number <> ''
-ON CONFLICT (monitor_id, fingerprint) DO NOTHING;
-
--- Domain monitors run at most hourly, so their newest result with a
--- registration snapshot is near the top of the same index.
-INSERT INTO monitor_domain_registrations (
-    monitor_id, tenant_id, domain, registrar, expires_at, registered_at, registered,
-    statuses, source, unknown_reason, last_seen_at
-)
-SELECT m.id, m.tenant_id,
-    COALESCE(d.obj ->> 'domain', ''),
-    COALESCE(d.obj ->> 'registrar', ''),
-    CASE WHEN d.obj ->> 'expires_at' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' THEN (d.obj ->> 'expires_at')::timestamptz END,
-    CASE WHEN d.obj ->> 'registered_at' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' THEN (d.obj ->> 'registered_at')::timestamptz END,
-    CASE WHEN jsonb_typeof(d.obj -> 'registered') = 'boolean' THEN (d.obj ->> 'registered')::boolean END,
-    CASE WHEN jsonb_typeof(d.obj -> 'statuses') = 'array'
-         THEN ARRAY(SELECT jsonb_array_elements_text(d.obj -> 'statuses')) ELSE '{}'::text[] END,
-    COALESCE(d.obj ->> 'source', ''),
-    COALESCE(d.obj ->> 'unknown_reason', ''),
-    d.created_at
-FROM monitors m
-CROSS JOIN LATERAL (
-    SELECT c.created_at, c.metrics_data -> 'domain' AS obj
-    FROM check_results c
-    WHERE c.monitor_id = m.id
-      AND c.result_source = 'monitor'
-      AND jsonb_typeof(c.metrics_data -> 'domain') = 'object'
-    ORDER BY c.created_at DESC
-    LIMIT 1
-) d
-WHERE m.deleted_at IS NULL
-  AND m.type = 'domain'
-  AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = m.tenant_id AND t.deleted_at IS NULL)
-ON CONFLICT (monitor_id) DO NOTHING;
+-- DDL only, never a backfill: golang-migrate runs this file as one
+-- transaction, and CREATE TABLE ... REFERENCES monitors holds a
+-- ShareRowExclusive lock on monitors until it commits. Any DML here would
+-- hold that lock while taking FOR KEY SHARE on monitor rows, which deadlocks
+-- with the ingest (FOR UPDATE on a monitor row, then UPDATE monitors).
+-- Certificates appear as each monitor next runs; domain registrations are
+-- backfilled by 000126, in a transaction of its own that takes row locks only.
+-- TestCertificateInventoryMigrationHasNoDML pins this.

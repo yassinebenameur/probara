@@ -39,6 +39,26 @@ func TestExtract(t *testing.T) {
 	}
 }
 
+// ExtractTop agrees with Extract on every pin fixture, given the decoded
+// top level (an invalid or non-object document decodes to nil).
+func TestExtractTopMatchesExtract(t *testing.T) {
+	fixtures := append([]string{`{"domain":{"registered":"yes"}}`}, func() []string {
+		out := []string{}
+		for _, f := range pinFixtures {
+			out = append(out, f.raw)
+		}
+		return out
+	}()...)
+	for _, raw := range fixtures {
+		var top map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(raw), &top)
+		want, got := Extract(json.RawMessage(raw)), ExtractTop(top)
+		if (want == nil) != (got == nil) || (want != nil && want.ExpiresAt != got.ExpiresAt) {
+			t.Errorf("%s: ExtractTop = %+v, Extract = %+v", raw, got, want)
+		}
+	}
+}
+
 func TestSQLExprShape(t *testing.T) {
 	got := SQLExpr("cr.metrics_data")
 	if !strings.Contains(got, "jsonb_typeof(cr.metrics_data #> '{domain}') = 'object'") {
