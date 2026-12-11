@@ -59,6 +59,30 @@ export function planGraphRefresh(
   return graphStructureKey(current) === graphStructureKey(next) ? 'live-only' : 'relayout';
 }
 
+/**
+ * Orders overlapping loads (a manual refresh can run beside a background
+ * one): stamp each request when it starts, and apply a response only when no
+ * later-started request has been applied already, so an older graph never
+ * overwrites a newer one.
+ */
+export function createResponseSequencer() {
+  let started = 0;
+  let applied = 0;
+  return {
+    /** Stamp a request as it leaves. */
+    start(): number {
+      started += 1;
+      return started;
+    },
+    /** True (and recorded) when the response to request `seq` may be applied. */
+    accept(seq: number): boolean {
+      if (seq <= applied) return false;
+      applied = seq;
+      return true;
+    },
+  };
+}
+
 function sameNode(a: DependencyGraphNode, b: DependencyGraphNode): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -138,7 +162,12 @@ export function deriveIncidents(nodes: Iterable<DependencyGraphNode>): Dependenc
       rootName: root?.name ?? group.name ?? 'Unknown monitor',
       root,
       impactedIds: impacted.map((n) => n.id),
-      silencedCount: root?.impacted_count ?? 0,
+      // The server's count when the root cause is a node; otherwise (its
+      // edges were removed since the annotation) the impacted alerts the
+      // server reports silenced by a dependency.
+      silencedCount: root
+        ? (root.impacted_count ?? 0)
+        : impacted.filter((n) => n.alert?.suppression_reason === 'dependency').length,
       downSince:
         group.downSince ?? (root?.current_state === 'down' ? root.last_state_change_at : undefined),
     });

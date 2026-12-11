@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createResponseSequencer,
   deriveIncidents,
   dependencyEdgeId,
   dependencyMapTags,
@@ -133,11 +134,25 @@ test('deriveIncidents groups impacted monitors under each root cause', () => {
 });
 
 test('deriveIncidents keeps a root cause that is not on the map, named from the alert', () => {
-  const incidents = deriveIncidents([impactedBy('api', 'gone')]);
+  const pages = impactedBy('web', 'gone');
+  pages.alert = { ...pages.alert!, suppressed: false, suppression_reason: undefined };
+  const incidents = deriveIncidents([impactedBy('api', 'gone'), pages]);
   assert.equal(incidents.length, 1);
   assert.equal(incidents[0].root, undefined);
   assert.equal(incidents[0].rootName, 'GONE');
-  assert.equal(incidents[0].silencedCount, 0);
+  assert.deepEqual(incidents[0].impactedIds, ['api', 'web']);
+  assert.equal(incidents[0].silencedCount, 1, 'counted from the impacted alerts silenced by a dependency');
+});
+
+test('createResponseSequencer drops a response older than the last applied', () => {
+  const seq = createResponseSequencer();
+  const background = seq.start();
+  const manual = seq.start();
+  assert.equal(seq.accept(manual), true, 'the newer request lands first');
+  assert.equal(seq.accept(background), false, 'the older one arriving later is dropped');
+  const next = seq.start();
+  assert.equal(seq.accept(next), true);
+  assert.equal(seq.accept(next), false, 'a response is applied once');
 });
 
 test('deriveIncidents ignores a self-referencing annotation and alerts without a root cause', () => {

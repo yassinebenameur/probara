@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { getDependencyGraph } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import {
+  createResponseSequencer,
   DEPENDENCY_MAP_REFRESH_MS,
   mergeLiveNodes,
   planGraphRefresh,
@@ -40,9 +41,13 @@ export function useDependencyMap() {
   const structureRef = useRef<DependencyGraph | null>(null);
   const editingRef = useRef(false);
   const editSeq = useRef(0);
+  // A manual refresh can overlap a background one; the later-started
+  // request wins whichever response arrives last.
+  const [responses] = useState(createResponseSequencer);
 
   const load = useCallback(async ({ silent }: LiveLoadOptions) => {
     const seq = editSeq.current;
+    const request = responses.start();
     let data: DependencyGraph;
     try {
       data = await getDependencyGraph();
@@ -52,6 +57,8 @@ export function useDependencyMap() {
       if (!structureRef.current) setError(errorMessage(err, 'Something went wrong'));
       return false;
     }
+    // A newer response is already on screen: this one is stale, not failed.
+    if (!responses.accept(request)) return true;
     setError('');
     setLive((prev) => mergeLiveNodes(prev, data.nodes ?? []));
     setSuppression(data.dependency_suppression ?? null);
@@ -64,7 +71,7 @@ export function useDependencyMap() {
       if (!silent) setLayoutSeq((n) => n + 1);
     }
     return true;
-  }, []);
+  }, [responses]);
 
   const liveState = useLiveRefresh(load, { intervalMs: DEPENDENCY_MAP_REFRESH_MS });
 

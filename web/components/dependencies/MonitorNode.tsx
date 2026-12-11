@@ -16,12 +16,14 @@ import { ALERT_STATUS_LABEL, MONITOR_STATUS_LABEL, MONITOR_STATUS_TONE } from '@
 import type { DependencyGraphNode } from '@/lib/types';
 
 // A mark on the card's top edge, explained by a portaled tooltip on hover.
-// Opaque backing so the card border does not run through it.
-function Marker({ label, children }: { label: ReactNode; children: ReactNode }) {
+// Cards are not focusable, so `srText` carries the tooltip's facts for
+// screen readers. Opaque backing so the card border does not run through it.
+function Marker({ label, srText, children }: { label: ReactNode; srText: string; children: ReactNode }) {
   const tip = useTooltip<HTMLSpanElement>({ label, side: 'top' });
   return (
     <span ref={tip.ref} {...tip.triggerProps} className="inline-flex rounded-full bg-slate-900">
       {children}
+      <span className="sr-only">: {srText}.</span>
       {tip.tooltip}
     </span>
   );
@@ -62,6 +64,17 @@ function MonitorNodeImpl({ id, data }: NodeProps<MonitorFlowNode>) {
   const silenced = silencedLabel(monitor.alert);
   const setting = suppressionSettingLabel(monitor, null);
   const tags = monitor.tags ?? [];
+  const rootLines = [
+    `Root cause of ${overlay.impactedCount} open alert${overlay.impactedCount === 1 ? '' : 's'}`,
+    overlay.silencedCount > 0 ? `Silences ${overlay.silencedCount} of them` : 'Silences none of them: they page too',
+  ];
+  const impactLines = [
+    silenced ?? `Impacted by ${overlay.impactedBy}; still pages`,
+    ...(silenced && overlay.impactedBy ? [`Impacted by ${overlay.impactedBy}`] : []),
+  ];
+  const maintenanceLine = monitor.maintenance_until
+    ? `Alerts suppressed until ${formatDateTime(monitor.maintenance_until)}`
+    : 'Alerts suppressed during maintenance';
   const details = useTooltip<HTMLParagraphElement>({
     side: 'top',
     label: (
@@ -114,16 +127,8 @@ function MonitorNodeImpl({ id, data }: NodeProps<MonitorFlowNode>) {
         <div className="nodrag nopan absolute -top-2.5 left-3 z-10 flex items-center gap-1">
           {isRootCause && (
             <Marker
-              label={
-                <TipLines
-                  lines={[
-                    `Root cause of ${overlay.impactedCount} open alert${overlay.impactedCount === 1 ? '' : 's'}`,
-                    overlay.silencedCount > 0
-                      ? `Silences ${overlay.silencedCount} of them`
-                      : 'Silences none of them: they page too',
-                  ]}
-                />
-              }
+              label={<TipLines lines={rootLines} />}
+              srText={rootLines.join('; ')}
             >
               <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/70 px-1.5 py-px text-2xs font-semibold leading-4 text-rose-300">
                 Root cause
@@ -132,42 +137,25 @@ function MonitorNodeImpl({ id, data }: NodeProps<MonitorFlowNode>) {
             </Marker>
           )}
           {(overlay.impactedBy || silenced) && (
-            <Marker
-              label={
-                <TipLines
-                  lines={[
-                    silenced ?? `Impacted by ${overlay.impactedBy}; still pages`,
-                    silenced && overlay.impactedBy ? `Impacted by ${overlay.impactedBy}` : null,
-                    setting,
-                  ]}
-                />
-              }
-            >
+            <Marker label={<TipLines lines={[...impactLines, setting]} />} srText={impactLines.join('; ')}>
               <Pill
                 tone="neutral"
                 size="xs"
                 icon={silenced ? <BellOff strokeWidth={2} /> : <Link2 strokeWidth={2} />}
               >
                 {overlay.impactedBy ? 'Impacted' : 'Silenced'}
-                <span className="sr-only">{silenced ? `, ${silenced}` : ''}</span>
               </Pill>
             </Marker>
           )}
           {operatorState === 'maintenance' && (
-            <Marker
-              label={
-                monitor.maintenance_until
-                  ? `Alerts suppressed until ${formatDateTime(monitor.maintenance_until)}`
-                  : 'Alerts suppressed during maintenance'
-              }
-            >
+            <Marker label={maintenanceLine} srText={maintenanceLine}>
               <Pill tone={MONITOR_STATUS_TONE.maintenance} size="xs" icon={<Wrench strokeWidth={2} />}>
                 {MONITOR_STATUS_LABEL.maintenance}
               </Pill>
             </Marker>
           )}
           {operatorState === 'paused' && (
-            <Marker label="Paused: not checked, never alerts">
+            <Marker label="Paused: not checked, never alerts" srText="not checked, never alerts">
               <Pill tone={MONITOR_STATUS_TONE.paused} size="xs" icon={<Pause strokeWidth={2} />}>
                 {MONITOR_STATUS_LABEL.paused}
               </Pill>
@@ -193,6 +181,13 @@ function MonitorNodeImpl({ id, data }: NodeProps<MonitorFlowNode>) {
             {monitorTypeLabel(monitor.type)}
             <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
             <span className={`capitalize ${s.text}`}>{monitor.current_state || 'unknown'}</span>
+            {/* The details tooltip's facts, for screen readers (the card is not focusable). */}
+            <span className="sr-only">
+              {[alertLine(monitor), setting, tags.length > 0 && `Tags: ${tags.join(', ')}`]
+                .filter(Boolean)
+                .map((line) => `. ${line}`)
+                .join('')}
+            </span>
           </p>
         </div>
       </div>

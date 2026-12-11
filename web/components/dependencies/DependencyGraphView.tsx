@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { PanelLeft, Workflow } from 'lucide-react';
 import { DependencyGraphNode } from '@/lib/types';
@@ -71,6 +71,12 @@ export default function DependencyGraphView({
   // The selected incident (its root cause), and a counter bumped by every
   // user action that should refit the viewport.
   const [incidentSel, setIncidentSel] = useState<{ id: string; name: string } | null>(null);
+  // Read by focusNode without making it (and the actions every node
+  // consumes) change identity on each selection.
+  const incidentSelRef = useRef(incidentSel);
+  useEffect(() => {
+    incidentSelRef.current = incidentSel;
+  }, [incidentSel]);
   const [fitSeq, setFitSeq] = useState(0);
   const bumpFit = useCallback(() => setFitSeq((n) => n + 1), []);
 
@@ -88,24 +94,39 @@ export default function DependencyGraphView({
     }
   }, [incidentSel, incident, showToast]);
 
-  // Keyed by content so a refresh that leaves the path alone leaves the
-  // layout (which pins the path) alone too.
+  // The live impact path drives the highlight (hover store) on every
+  // refresh. The layout pins a separate copy (`layoutPinKey`): set when an
+  // incident is selected, and moved by a refresh only when the path reaches
+  // a monitor not yet on the canvas, so an alert-only refresh that reshapes
+  // the path among cards already shown never re-runs the layout.
   const path = useMemo(
     () => (incident && fullAdjacency ? impactPath(fullAdjacency, incident.rootId, incident.impactedIds) : null),
     [incident, fullAdjacency]
   );
   const pathNodesKey = idSetKey(path?.nodes);
   const pathEdgesKey = idSetKey(path?.edges);
-  const pinnedIds = useMemo(() => splitKey(pathNodesKey), [pathNodesKey]);
   useEffect(() => {
     setIncidentPath(pathNodesKey ? { nodes: splitKey(pathNodesKey), edges: splitKey(pathEdgesKey) } : null);
     return () => setIncidentPath(null);
   }, [pathNodesKey, pathEdgesKey]);
+  const [layoutPinKey, setLayoutPinKey] = useState('');
+  const pinnedIds = useMemo(() => splitKey(layoutPinKey), [layoutPinKey]);
 
   // Tag filter: matches plus one hop, and the selected incident's path so its
-  // blast radius stays visible whatever the filter. Structure only, so a
-  // live refresh never re-filters.
-  const scope = useMemo(() => (structure ? tagScope(structure, selectedTags) : null), [structure, selectedTags]);
+  // blast radius stays visible whatever the filter. Tags are read live (a
+  // monitor tagged after the page loaded matches), but the scope is keyed by
+  // its content, so a refresh re-filters only when the kept set changes.
+  const liveScope = useMemo(() => {
+    if (!structure) return null;
+    const nodes = structure.nodes.map((n) => ({ id: n.id, tags: live.get(n.id)?.tags ?? n.tags }));
+    return tagScope({ nodes, edges: structure.edges }, selectedTags);
+  }, [structure, live, selectedTags]);
+  const scopeKey = liveScope ? `${idSetKey(liveScope.matched)}|${idSetKey(liveScope.scope)}` : null;
+  const scope = useMemo(() => {
+    if (scopeKey === null) return null;
+    const [matched, kept] = scopeKey.split('|');
+    return { matched: splitKey(matched), scope: splitKey(kept) };
+  }, [scopeKey]);
   const tagKey = idSetKey(selectedTags);
   const adjacency = useMemo(() => {
     if (!structure || !fullAdjacency) return null;
@@ -155,6 +176,16 @@ export default function DependencyGraphView({
     });
   }, [adjacency, effectiveFocusId, expandedFrom, expandedCounts, extraNodes, pinnedIds]);
 
+  // A refresh that extends the selected incident's path to a monitor the
+  // canvas does not show (folded, outside the focus or the tag filter) pins
+  // it, which re-lays out; anything else only moves the highlight.
+  const renderedIds = useMemo(() => new Set(flow.nodes.map((n) => n.id)), [flow]);
+  useEffect(() => {
+    if (!pathNodesKey || pathNodesKey === layoutPinKey || !fullAdjacency) return;
+    const missing = [...splitKey(pathNodesKey)].some((id) => fullAdjacency.byId.has(id) && !renderedIds.has(id));
+    if (missing) setLayoutPinKey(pathNodesKey);
+  }, [pathNodesKey, layoutPinKey, fullAdjacency, renderedIds]);
+
   const resetView = useCallback(() => {
     setShowAll(false);
     setExpandedFrom(new Set());
@@ -167,7 +198,10 @@ export default function DependencyGraphView({
       resetView();
       setExtraNodes([]);
       // Moving to another service lets go of the incident (its own root keeps it).
-      setIncidentSel((sel) => (sel && sel.id === id ? sel : null));
+      if (incidentSelRef.current?.id !== id) {
+        setIncidentSel(null);
+        setLayoutPinKey('');
+      }
       bumpFit();
     },
     [resetView, bumpFit]
@@ -176,12 +210,14 @@ export default function DependencyGraphView({
   const selectIncident = useCallback(
     (rootId: string) => {
       if (incidentSel?.id === rootId) {
+        // Letting go only drops the highlight; the canvas stays as it is.
         setIncidentSel(null);
         return;
       }
       const target = incidents.find((i) => i.rootId === rootId);
       if (!target) return;
       setIncidentSel({ id: rootId, name: target.rootName });
+      setLayoutPinKey(fullAdjacency ? idSetKey(impactPath(fullAdjacency, rootId, target.impactedIds).nodes) : '');
       // A root cause no longer on the map (its edges were removed since the
       // alert was annotated) cannot be focused; its impacted monitors can.
       const focus = fullAdjacency?.byId.has(rootId)
@@ -279,6 +315,7 @@ export default function DependencyGraphView({
   const onClearFocus = useCallback(() => {
     setFocusId(null);
     setIncidentSel(null);
+    setLayoutPinKey('');
     // Leaving focus on a large graph means "let me see everything".
     if (isLargeGraph) setShowAll(true);
     bumpFit();

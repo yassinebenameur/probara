@@ -143,12 +143,12 @@ export const DEPENDENCIES_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "The map refreshes itself every 30 seconds while the tab is visible, sooner when an alert opens, changes or resolves, and once when you return to the tab; the header shows when it was last updated and has a refresh button. A refresh that only changes states, alerts or markers updates the cards in place: the view, positions you dragged, focus, unfolded groups, a selected incident and a link you are drawing or have selected stay as they are. When links or monitors were added or removed elsewhere, the map is laid out again, without moving the view; while you are drawing, saving or have selected a link, that waits for the next refresh.",
+            "The map refreshes itself every 30 seconds while the tab is visible, sooner when an alert opens, changes or resolves, and once when you return to the tab; the header shows when it was last updated and has a refresh button. A refresh that only changes states, alerts or markers updates the cards in place: the view, positions you dragged, focus, unfolded groups, a selected incident and a link you are drawing or have selected stay as they are. The map is laid out again, without moving the view, only when links or monitors were added or removed elsewhere, when a tag change moves monitors into or out of the tag filter, or when a selected incident's path reaches a monitor not yet on the canvas; a link structure change waits for the next refresh while you are drawing, saving or have selected a link.",
         },
         {
           type: "paragraph",
           text:
-            "The **Tags** filter in the header keeps monitors carrying any selected tag, the same rule as the monitors list, plus their direct dependencies and dependents for context (drawn faded); the service list follows it. The selected tags are written to the address as repeatable `?tag=` parameters, so a filtered map can be linked. A selected incident's path stays on the map whatever the filter.",
+            "The **Tags** filter in the header keeps monitors carrying any selected tag, the same rule as the monitors list, plus their direct dependencies and dependents for context (drawn faded); the service list follows it. Tags are read on every refresh, so a monitor tagged after the page opened joins the filter at the next one. The selected tags are written to the address as repeatable `?tag=` parameters, so a filtered map can be linked. A selected incident's path stays on the map whatever the filter.",
         },
       ],
     },
