@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"sort"
 	"strconv"
@@ -60,6 +61,7 @@ var kumaTypeTargets = map[string]models.MonitorType{
 	"mysql":        models.MonitorTypeMySQL,
 	"mongodb":      models.MonitorTypeMongoDB,
 	"redis":        models.MonitorTypeRedis,
+	"sqlserver":    models.MonitorTypeMSSQL,
 }
 
 // kumaSkipReasons explains, per Kuma type, why there is nothing faithful to
@@ -67,7 +69,6 @@ var kumaTypeTargets = map[string]models.MonitorType{
 // look healthy while checking something else, so they are reported instead.
 var kumaSkipReasons = map[string]string{
 	"docker":         "Probara has no Docker monitor type",
-	"sqlserver":      "Probara has no SQL Server monitor type",
 	"steam":          "Steam server queries are not implemented",
 	"gamedig":        "GameDig server queries are not implemented",
 	"mqtt":           "MQTT checks are not implemented",
@@ -487,6 +488,8 @@ func translateKumaMonitor(monitor kumaMonitor, notifierNames map[string]string) 
 		config, warnings, reason = kumaGroupConfig()
 	case "postgres", "mysql", "mongodb", "redis":
 		config, warnings, reason, disable = kumaDBConfig(monitor, target)
+	case "sqlserver":
+		config, warnings, reason, disable = kumaMSSQLConfig(monitor)
 	default:
 		return nil, fmt.Sprintf("unrecognized Uptime Kuma monitor type %q", kumaType)
 	}
@@ -998,6 +1001,135 @@ func kumaDBConfig(monitor kumaMonitor, target models.MonitorType) (map[string]in
 	}
 
 	return config, warnings, "", true
+}
+
+// kumaMSSQLTarget is what kumaMSSQLConfig reads out of a SQL Server
+// connection string.
+type kumaMSSQLTarget struct {
+	host, port, instance, database, user, encrypt, trust string
+}
+
+// kumaMSSQLConfig translates Kuma's SQL Server connection string into the
+// discrete fields, dropping the password like kumaDBConfig. Kuma's editor
+// suggests the ADO form (Server=host,port;Database=…;User Id=…;Password=…;
+// Encrypt=…;TrustServerCertificate=…); a sqlserver:// URI is read too. A
+// named instance (host\instance) has no discrete field, so it is skipped
+// rather than pointed at the default instance.
+func kumaMSSQLConfig(monitor kumaMonitor) (map[string]interface{}, []string, string, bool) {
+	conn := strings.TrimSpace(monitor.DatabaseConnectionString)
+	if conn == "" {
+		return nil, nil, "monitor has no database connection string", false
+	}
+	target, ok := parseKumaMSSQLConnectionString(conn)
+	if !ok {
+		// Never echo the connection string: it carries the password.
+		return nil, nil, "the database connection string could not be parsed", false
+	}
+	if target.instance != "" {
+		return nil, nil, "named SQL Server instances (host\\instance) are not imported - recreate the monitor with a connection string", false
+	}
+	if net.ParseIP(target.host) == nil && !sharedmodels.IsValidHostname(target.host) {
+		return nil, nil, "the database connection string has no valid server host", false
+	}
+
+	config := map[string]interface{}{"host": target.host, "port": sharedmodels.MSSQLDefaultPort}
+	if target.port != "" {
+		port, convErr := strconv.Atoi(target.port)
+		if convErr != nil || port <= 0 || port > 65535 {
+			return nil, nil, "the database connection string has an invalid port", false
+		}
+		config["port"] = port
+	}
+	if target.user == "" {
+		return nil, nil, "SQL Server monitors require a username and the connection string has none", false
+	}
+	config["username"] = target.user
+	if target.database != "" {
+		config["database"] = target.database
+	}
+	switch strings.ToLower(target.encrypt) {
+	case "true", "yes", "1", "mandatory", "strict":
+		config["tls_enabled"] = true
+		switch strings.ToLower(target.trust) {
+		case "true", "yes", "1":
+			config["tls_skip_verify"] = true
+		}
+	}
+
+	warnings := []string{"the database password was not imported, so this monitor was created disabled - set the password and enable it"}
+	if query := strings.TrimSpace(monitor.DatabaseQuery); query != "" {
+		config["query"] = query
+		warnings = append(warnings, "Uptime Kuma only required the query to execute, while Probara asserts it returns at least one row")
+	}
+	return config, warnings, "", true
+}
+
+// parseKumaMSSQLConnectionString reads the server, database, user and TLS
+// settings of an ADO or sqlserver:// connection string. Keys are matched the
+// way the driver matches them: case-insensitively, with the ADO synonyms.
+func parseKumaMSSQLConnectionString(conn string) (kumaMSSQLTarget, bool) {
+	var target kumaMSSQLTarget
+	if strings.HasPrefix(strings.ToLower(conn), "sqlserver://") {
+		parsed, err := url.Parse(conn)
+		if err != nil || parsed.Hostname() == "" {
+			return target, false
+		}
+		target.host = parsed.Hostname()
+		target.port = parsed.Port()
+		target.instance = strings.TrimPrefix(parsed.Path, "/")
+		if parsed.User != nil {
+			target.user = parsed.User.Username()
+		}
+		for key, values := range parsed.Query() {
+			if len(values) == 0 {
+				continue
+			}
+			target.set(strings.ToLower(key), values[0])
+		}
+		return target, true
+	}
+
+	server := ""
+	for _, part := range strings.Split(conn, ";") {
+		key, value, found := strings.Cut(part, "=")
+		if !found {
+			continue
+		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		switch key {
+		case "server", "data source", "address", "addr", "network address":
+			server = value
+		default:
+			target.set(key, value)
+		}
+	}
+	if server == "" {
+		return target, false
+	}
+	// [tcp:]host[\instance][,port]
+	if len(server) > 4 && strings.EqualFold(server[:4], "tcp:") {
+		server = server[4:]
+	}
+	if hostPart, port, found := strings.Cut(server, ","); found {
+		server, target.port = hostPart, strings.TrimSpace(port)
+	}
+	target.host, target.instance, _ = strings.Cut(strings.TrimSpace(server), `\`)
+	target.host = strings.TrimSpace(target.host)
+	return target, target.host != ""
+}
+
+func (t *kumaMSSQLTarget) set(key, value string) {
+	switch key {
+	case "database", "initial catalog":
+		t.database = value
+	case "user id", "uid", "user":
+		t.user = value
+	case "encrypt":
+		t.encrypt = value
+	case "trustservercertificate", "trust server certificate":
+		t.trust = value
+	}
 }
 
 var validKumaPostgresSSLModes = map[string]bool{

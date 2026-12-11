@@ -276,6 +276,8 @@ func (s *Service) detectAndSuggestTypes(rows []models.ImportRow, mapping models.
 		"amqp":       "rabbitmq",
 		"rabbit":     "rabbitmq",
 		"mariadb":    "mysql",
+		"sqlserver":  "mssql",
+		"sql_server": "mssql",
 		// WebSocket aliases
 		"ws":  "websocket",
 		"wss": "websocket",

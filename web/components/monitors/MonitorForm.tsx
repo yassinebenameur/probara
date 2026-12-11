@@ -30,6 +30,7 @@ import PushForm from './PushForm';
 import SipForm from './SipForm';
 import GrpcForm from './GrpcForm';
 import TcpForm from './TcpForm';
+import SshForm from './SshForm';
 import PrometheusForm from './PrometheusForm';
 import DomainForm from './DomainForm';
 import WebsocketForm from './WebsocketForm';
@@ -83,10 +84,12 @@ const MONITOR_TYPE_META: MonitorTypeMeta[] = [
   typeMeta('dns', { description: 'Resolve and verify records', category: 'Network', namePlaceholder: 'example.com DNS' }),
   typeMeta('grpc', { description: 'gRPC health checks', category: 'Network', namePlaceholder: 'My gRPC service' }),
   typeMeta('tcp', { description: 'Connect to a host and port', category: 'Network', namePlaceholder: 'Postgres port reachability' }),
+  typeMeta('ssh', { description: 'Handshake, host key pin, optional login', category: 'Network', namePlaceholder: 'Bastion SSH' }),
   typeMeta('sip', { description: 'OPTIONS, REGISTER, test calls', category: 'Network', namePlaceholder: 'My SIP server' }),
   typeMeta('domain', { description: 'Registration expiry via RDAP/WHOIS', category: 'Network', namePlaceholder: 'example.com registration' }),
   typeMeta('postgres', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'Postgres production' }),
   typeMeta('mysql', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'MySQL production' }),
+  typeMeta('mssql', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'SQL Server production' }),
   typeMeta('redis', { description: 'Connect and PING latency', category: 'Databases & brokers', namePlaceholder: 'Redis cache' }),
   typeMeta('mongodb', { description: 'Connect, auth and ping', category: 'Databases & brokers', namePlaceholder: 'Mongo cluster' }),
   typeMeta('rabbitmq', { description: 'AMQP connect and auth', category: 'Databases & brokers', namePlaceholder: 'RabbitMQ production' }),
@@ -112,6 +115,7 @@ const TYPE_FORMS: Partial<Record<MonitorType, ComponentType<MonitorFormProps>>> 
   grpc: GrpcForm,
   prometheus: PrometheusForm,
   tcp: TcpForm,
+  ssh: SshForm,
   websocket: WebsocketForm,
   domain: DomainForm,
 };

@@ -27,6 +27,8 @@ const (
 	MonitorTypeMySQL            MonitorType = "mysql"
 	MonitorTypeWebSocket        MonitorType = "websocket"
 	MonitorTypeDomain           MonitorType = "domain"
+	MonitorTypeSSH              MonitorType = "ssh"
+	MonitorTypeMSSQL            MonitorType = "mssql"
 )
 
 // AllMonitorTypes lists every monitor type a user can create. It does not
@@ -51,4 +53,6 @@ var AllMonitorTypes = []MonitorType{
 	MonitorTypeWebSocket,
 	MonitorTypePrometheus,
 	MonitorTypeDomain,
+	MonitorTypeSSH,
+	MonitorTypeMSSQL,
 }

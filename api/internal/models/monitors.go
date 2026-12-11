@@ -35,6 +35,8 @@ const (
 	MonitorTypeMySQL            = sharedmodels.MonitorTypeMySQL
 	MonitorTypeWebSocket        = sharedmodels.MonitorTypeWebSocket
 	MonitorTypeDomain           = sharedmodels.MonitorTypeDomain
+	MonitorTypeSSH              = sharedmodels.MonitorTypeSSH
+	MonitorTypeMSSQL            = sharedmodels.MonitorTypeMSSQL
 )
 
 // MonitorChannelAssignment is one channel in a monitor's custom routing list.

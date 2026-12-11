@@ -534,7 +534,7 @@ export const ADMINISTRATION_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "Translated types: `http`, `keyword` (a body assertion, inverted for invert-keyword), and `json-query` (a JSON path assertion) become HTTP monitors; `port` becomes TCP; `ping` and `dns` map directly; `push` becomes a push monitor; `grpc-keyword` becomes a gRPC health probe; `postgres`, `mysql`, `mongodb`, and `redis` map to their database monitors; and `group` becomes a group, with Uptime Kuma's parent links inverted into membership so nesting survives.",
+            "Translated types: `http`, `keyword` (a body assertion, inverted for invert-keyword), and `json-query` (a JSON path assertion) become HTTP monitors; `port` becomes TCP; `ping` and `dns` map directly; `push` becomes a push monitor; `grpc-keyword` becomes a gRPC health probe; `postgres`, `mysql`, `mongodb`, and `redis` map to their database monitors; `sqlserver` becomes a SQL Server (`mssql`) monitor, its ADO or `sqlserver://` connection string split into host, port, database, username and TLS settings (a named instance is not imported); and `group` becomes a group, with Uptime Kuma's parent links inverted into membership so nesting survives.",
         },
         {
           type: "paragraph",
@@ -544,7 +544,7 @@ export const ADMINISTRATION_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "Monitors with no faithful equivalent are listed as not imported rather than approximated: `docker`, `sqlserver`, `steam`, `gamedig`, `mqtt`, `kafka-producer`, `radius`, `snmp`, `tailscale-ping`, `manual`, `smtp`, `real-browser`, and `rabbitmq` — Uptime Kuma polls the RabbitMQ management HTTP API while this platform performs an AMQP handshake, so recreate those by hand. Unsupported DNS record types and port monitors without a port are reported the same way.",
+            "Monitors with no faithful equivalent are listed as not imported rather than approximated: `docker`, `steam`, `gamedig`, `mqtt`, `kafka-producer`, `radius`, `snmp`, `tailscale-ping`, `manual`, `smtp`, `real-browser`, and `rabbitmq` — Uptime Kuma polls the RabbitMQ management HTTP API while this platform performs an AMQP handshake, so recreate those by hand. Unsupported DNS record types and port monitors without a port are reported the same way.",
         },
         {
           type: "callout",

@@ -93,6 +93,8 @@ test('a clone of any type carries no masked secret', () => {
     ['mongodb', { host: 'm', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
     ['rabbitmq', { host: 'q', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
     ['mysql', { host: 's', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
+    ['mssql', { host: 's', password: '***', connection_string: '***' }],
+    ['ssh', { host: 'b', username: 'u', password: '***', private_key: '***', private_key_passphrase: '***' }],
     ['sip', { host: 'sbc', port: 5060, transport: 'udp', password: '***' }],
     ['push', { push_token: '***', expected_interval_seconds: 60 }],
     ['websocket', { url: 'wss://w', headers: { Authorization: '***' } }],

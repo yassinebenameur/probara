@@ -84,3 +84,9 @@ func (*RabbitMQConfigValidator) ConfigType() reflect.Type {
 func (*DomainConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.DomainMonitorConfig]()
 }
+func (*SSHConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SSHMonitorConfig]()
+}
+func (*MSSQLConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.MSSQLMonitorConfig]()
+}

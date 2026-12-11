@@ -57,6 +57,9 @@ func newMonitorPresenters() map[string]monitorPresenter {
 		"tcp": regularMonitorPresenter{
 			urlExtractor: extractHostPortTarget,
 		},
+		"ssh": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
 		"domain": regularMonitorPresenter{
 			urlExtractor: func(configJSON []byte) string { return extractConfigString(configJSON, "domain") },
 		},

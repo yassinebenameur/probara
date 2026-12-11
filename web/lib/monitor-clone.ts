@@ -9,6 +9,7 @@ import {
   Monitor,
   MonitorConfig,
   MongoDBMonitorConfig,
+  MSSQLMonitorConfig,
   MySQLMonitorConfig,
   PingMonitorConfig,
   PostgresMonitorConfig,
@@ -22,6 +23,7 @@ import {
   TCPMonitorConfig,
   PrometheusMonitorConfig,
   DomainMonitorConfig,
+  SSHMonitorConfig,
 } from './types';
 
 function cloneObject<T>(value: T): T {
@@ -90,6 +92,16 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
       delete cfg.password;
       return cfg;
     }
+    case 'ssh': {
+      // Host, port, pinned host key and username carry over; the password,
+      // private key and passphrase only ever come back masked, so the clone
+      // re-enters them.
+      const cfg = cloneObject((monitor.config as SSHMonitorConfig | undefined) || { host: '' });
+      delete cfg.password;
+      delete cfg.private_key;
+      delete cfg.private_key_passphrase;
+      return cfg;
+    }
     case 'prometheus':
       return cloneObject(monitor.config as PrometheusMonitorConfig);
     case 'domain':
@@ -103,8 +115,9 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
     case 'mongodb':
     case 'rabbitmq':
     case 'mysql':
+    case 'mssql':
       return cloneObject(
-        (monitor.config as RedisMonitorConfig & PostgresMonitorConfig & MongoDBMonitorConfig & RabbitMQMonitorConfig & MySQLMonitorConfig | undefined) || {}
+        (monitor.config as RedisMonitorConfig & PostgresMonitorConfig & MongoDBMonitorConfig & RabbitMQMonitorConfig & MySQLMonitorConfig & MSSQLMonitorConfig | undefined) || {}
       );
     case 'synthetic_api': {
       const cfg = (monitor.config as SyntheticAPIMonitorConfig | undefined) || { steps: [] };

@@ -6,11 +6,13 @@ import type {
   CheckResult,
   DBMetricsEnvelope,
   HTTPMetricsEnvelope,
+  MSSQLMetrics,
   HTTPMonitorConfig,
   MongoDBMetrics,
   Monitor,
   PingMetricsEnvelope,
   PingMonitorConfig,
+  SSHMetricsEnvelope,
   TCPMetricsEnvelope,
   TCPMonitorConfig,
   TLSCertInfo,
@@ -25,7 +27,7 @@ export interface ServerFact {
 }
 
 const isDatabaseMonitorType = (t: string): boolean =>
-  t === 'redis' || t === 'postgres' || t === 'mongodb' || t === 'rabbitmq' || t === 'mysql';
+  t === 'redis' || t === 'postgres' || t === 'mongodb' || t === 'rabbitmq' || t === 'mysql' || t === 'mssql';
 
 // Type-specific facts for the monitor page's Server panel: what the database
 // or broker reported about itself, the TCP TLS version, the certificate an
@@ -123,6 +125,30 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
       for (const hint of mongoHints) {
         rows.push({ key: hint, label: 'Note', tone: 'note', value: hint });
       }
+      if (monitor.type === 'mssql') {
+        // Recorded only when the monitor asks for encryption (worker
+        // mssql_checker.go). There is no tls_min_days_valid on this type, so
+        // the row never warns and no tls_expiry alert opens.
+        const cert = certificateFact((dbMetrics as MSSQLMetrics).tls);
+        if (cert) rows.push(cert);
+      }
+    }
+  }
+  if (monitor.type === 'ssh') {
+    // What the last handshake saw. The host key is the value to pin
+    // (host_key_sha256), so it is shown in full.
+    const latest = results.find((r) => Boolean((r.metrics_data as SSHMetricsEnvelope | undefined)?.ssh));
+    const ssh = (latest?.metrics_data as SSHMetricsEnvelope | undefined)?.ssh;
+    if (ssh?.server_version) rows.push({ key: 'ssh-version', label: 'Version', value: ssh.server_version });
+    if (ssh?.host_key_sha256) {
+      rows.push({
+        key: 'ssh-host-key',
+        label: 'Host key',
+        value: [ssh.host_key_type, ssh.host_key_sha256].filter(Boolean).join(' '),
+      });
+    }
+    if (ssh?.authenticated) {
+      rows.push({ key: 'ssh-auth', label: 'Login', value: ssh.auth_method === 'publickey' ? 'Private key accepted' : 'Password accepted' });
     }
   }
   if (monitor.type === 'tcp') {

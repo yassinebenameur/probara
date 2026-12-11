@@ -318,6 +318,9 @@ export function monitorTarget(monitor: Pick<Monitor, 'type' | 'config'>): string
     if (monitor.type === 'tcp' && host) {
       return config.port ? `${host}:${config.port}` : host;
     }
+    if (monitor.type === 'ssh' && host) {
+      return `${host}:${(config.port as number | undefined) || 22}`;
+    }
     if (monitor.type === 'sip' && host) {
       // A test call reads as who it rings (number@domain, or the target
       // URI); the host it goes through is in the settings.
