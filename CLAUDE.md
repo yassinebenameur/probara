@@ -239,7 +239,7 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
   sits (`MetricsPaths`: `http`, `sip`, `tcp`, `grpc`, `websocket`,
   `postgres`, `mysql`, `mongodb`, `rabbitmq`, `smtp`, `imap`, `pop3`,
-  `mssql` `.tls`; `TestMetricsPathsPinned`).
+  `mssql`, `redis` `.tls`; `TestMetricsPathsPinned`).
   The alerter's `tls_expiry` reads through `SQLExpr` and alerts only for
   `tlscert.ExpiryAlertTypes` (its selection is built from the list); the
   API refuses `tls_min_days_valid` on `Types()` minus that list, for every
@@ -250,7 +250,10 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   `ExtractTop`; `TestSQLExprMatchesExtract` pins the pair. A
   new TLS-capable type adds its path there, never a hard-coded
   `#> '{x,tls}'`; drivers that hide the connection record it through the
-  worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). The expiry
+  worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). A client
+  library whose TLS lives in its default dialer (go-redis) loses it when
+  handed the dial guard: the checker does the handshake in its own dialer
+  (`redisDialer`, `TestRedisChecker_TLSAgainstPlaintextFails`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.

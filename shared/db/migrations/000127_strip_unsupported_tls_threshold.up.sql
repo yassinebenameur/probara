@@ -16,7 +16,7 @@ UPDATE monitors m
 SET config = m.config - 'tls_min_days_valid'
 FROM (
     SELECT id FROM monitors
-    WHERE type IN ('grpc', 'websocket', 'postgres', 'mysql', 'mongodb', 'rabbitmq', 'mssql')
+    WHERE type IN ('grpc', 'websocket', 'postgres', 'mysql', 'mongodb', 'rabbitmq', 'mssql', 'redis')
       AND config ? 'tls_min_days_valid'
     ORDER BY id
     FOR UPDATE

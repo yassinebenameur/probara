@@ -16,7 +16,7 @@ const tlsExpiryKey = "tls_min_days_valid"
 var tlsExpiryTypeLabels = map[string]string{
 	"http": "HTTP", "sip": "SIP", "tcp": "TCP", "smtp": "SMTP", "imap": "IMAP", "pop3": "POP3",
 	"grpc": "gRPC", "websocket": "WebSocket", "postgres": "PostgreSQL", "mysql": "MySQL",
-	"mongodb": "MongoDB", "rabbitmq": "RabbitMQ", "mssql": "SQL Server",
+	"mongodb": "MongoDB", "rabbitmq": "RabbitMQ", "mssql": "SQL Server", "redis": "Redis",
 }
 
 // rejectTLSExpiryThreshold refuses tls_min_days_valid on a type whose

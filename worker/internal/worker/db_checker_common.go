@@ -144,10 +144,8 @@ type dbMetrics struct {
 	// check-result status pipeline only knows success/failure/error, so this
 	// deliberately does not change the status.
 	LatencyWarnMs *int64 `json:"latency_warn_ms,omitempty"`
-	// TLS is the server certificate of a TLS connection (postgres, mysql,
-	// mongodb, rabbitmq; shared/tlscert lists each <type>.tls path). Redis
-	// records none: with the SSRF dial guard as its dialer, go-redis never
-	// negotiates TLS.
+	// TLS is the server certificate of a TLS connection (redis, postgres,
+	// mysql, mongodb, rabbitmq; shared/tlscert lists each <type>.tls path).
 	TLS *tlscert.Info `json:"tls,omitempty"`
 }
 

@@ -10,7 +10,7 @@ export interface DBMetrics {
   connected_clients?: number;
   used_memory_bytes?: number;
   latency_warn_ms?: number;
-  /** The server's certificate when the connection used TLS (not Redis). */
+  /** The server's certificate when the connection used TLS. */
   tls?: TLSCertInfo;
 }
 

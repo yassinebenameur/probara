@@ -28,6 +28,7 @@ func TestTLSExpiryThresholdOnlyWhereSupported(t *testing.T) {
 		"imap":      `{"host":"imap.example.com","security":"tls"}`,
 		"pop3":      `{"host":"pop.example.com","security":"tls"}`,
 		"mssql":     `{"host":"db.example.com","port":1433,"username":"probe","tls_enabled":true}`,
+		"redis":     `{"host":"cache.example.com","port":6380,"tls_enabled":true}`,
 	}
 	for _, typ := range tlscert.Types() {
 		t.Run(typ, func(t *testing.T) {

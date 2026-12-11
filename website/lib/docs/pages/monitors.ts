@@ -602,8 +602,7 @@ export const MONITORS_PAGE: DocPage = {
           columns: ["Monitors", "What reaches the inventory"],
           rows: [
             ["HTTP (`https://`), SIP with `transport: tls`, TCP with `use_tls`, SMTP, IMAP and POP3 with `security: starttls` or `tls`", "The server's certificate, from every check. These are also the types whose `tls_min_days_valid` opens a `tls_expiry` alert"],
-            ["gRPC with TLS, WebSocket (`wss://`), PostgreSQL, MySQL, SQL Server, MongoDB and RabbitMQ over TLS", "The server's certificate, from every check that completed the TLS handshake. Inventory and display only: these types have no `tls_expiry` alert, and the API refuses `tls_min_days_valid` on them (a monitor saved with it before then has it removed on upgrade, by migration 000127, so it stays editable). A status page also shows its days left, as for the types above"],
-            ["Redis", "No certificate"],
+            ["gRPC with TLS, WebSocket (`wss://`), PostgreSQL, MySQL, SQL Server, MongoDB, RabbitMQ and Redis over TLS", "The server's certificate, from every check that completed the TLS handshake. Inventory and display only: these types have no `tls_expiry` alert, and the API refuses `tls_min_days_valid` on them (a monitor saved with it before then has it removed on upgrade, by migration 000127, so it stays editable). A status page also shows its days left, as for the types above"],
             ["Domain", "The registration (**Domains** tab)"],
           ],
         },
@@ -709,6 +708,11 @@ export const MONITORS_PAGE: DocPage = {
               "Client private key; must be paired with the client certificate. Turning TLS off in the operator UI (or PostgreSQL `ssl_mode` `disable`) submits it as `\"\"`, clearing the stored key along with the certificate",
             ],
           ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "Redis monitors use TLS when `tls_enabled` is set, with a `rediss://` connection string, or when TLS material is pasted (also on a `redis://` URL); `tls_enabled` itself applies to the discrete fields only. The worker dials through its network policy, completes the TLS handshake before sending anything else, `AUTH` included, and verifies the certificate against the configured host name (never the resolved address), the system store and `tls_ca_pem`, unless `tls_skip_verify` is set; the certificate is then recorded under `redis.tls`. TLS is now enforced when enabled: earlier versions connected in plaintext despite the setting, so a monitor that had TLS enabled against a non-TLS Redis port fails with a `tls:` handshake error until the setting or the port is corrected.",
         },
         {
           type: "paragraph",

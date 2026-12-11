@@ -246,6 +246,7 @@ var MetricsPaths = [][]string{
 	{"imap", "tls"},
 	{"pop3", "tls"},
 	{"mssql", "tls"},
+	{"redis", "tls"},
 }
 
 // ExpiryAlertTypes are the monitor types whose certificate opens a

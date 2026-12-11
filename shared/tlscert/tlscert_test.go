@@ -54,7 +54,7 @@ var pinFixtures = []struct {
 	{name: "pop3 only", raw: `{"pop3":{"host":"pop.example.com","port":995,"security":"tls","tls":{"not_after":"2027-06-01T00:00:00Z","days_until_expiry":180}}}`, want: "pop3"},
 	{name: "mail without tls", raw: `{"smtp":{"host":"mx.example.com","port":25,"security":"none"}}`},
 	{name: "mssql only", raw: `{"mssql":{"server_version":"Microsoft SQL Server 2022","tls":{"not_after":"2027-07-01T00:00:00Z","days_until_expiry":200}}}`, want: "mssql"},
-	{name: "redis is not a path", raw: `{"redis":{"tls":{"days_until_expiry":8}}}`},
+	{name: "redis only", raw: `{"redis":{"role":"master","tls":{"days_until_expiry":8}}}`, want: "redis"},
 }
 
 // TestMetricsPathsPinned names every path in order. A new TLS-capable type
@@ -62,7 +62,7 @@ var pinFixtures = []struct {
 // alerter, the status page and AI evidence all follow it.
 func TestMetricsPathsPinned(t *testing.T) {
 	want := []string{"http.tls", "sip.tls", "tcp.tls", "grpc.tls", "websocket.tls", "postgres.tls", "mysql.tls",
-		"mongodb.tls", "rabbitmq.tls", "smtp.tls", "imap.tls", "pop3.tls", "mssql.tls"}
+		"mongodb.tls", "rabbitmq.tls", "smtp.tls", "imap.tls", "pop3.tls", "mssql.tls", "redis.tls"}
 	var got []string
 	for _, path := range MetricsPaths {
 		got = append(got, strings.Join(path, "."))
@@ -86,8 +86,8 @@ func TestExpiryAlertTypesAreCertificateTypes(t *testing.T) {
 	if got, want := strings.Join(ExpiryAlertTypes, ","), "http,sip,tcp,smtp,imap,pop3"; got != want {
 		t.Fatalf("ExpiryAlertTypes = %s, want %s", got, want)
 	}
-	if AlertsOnExpiry("mysql") || RecordsCertificate("redis") {
-		t.Fatal("mysql must not alert, redis records no certificate")
+	if AlertsOnExpiry("mysql") || AlertsOnExpiry("redis") || !RecordsCertificate("redis") || RecordsCertificate("dns") {
+		t.Fatal("mysql and redis record a certificate but must not alert; dns records none")
 	}
 }
 
@@ -300,7 +300,7 @@ func TestExtractTopMatchesExtract(t *testing.T) {
 			t.Errorf("TopLevel(%q) != nil", raw)
 		}
 	}
-	if got := Types(); len(got) != len(MetricsPaths) || got[0] != "http" || got[len(got)-1] != "mssql" {
+	if got := Types(); len(got) != len(MetricsPaths) || got[0] != "http" || got[len(got)-1] != "redis" {
 		t.Errorf("Types() = %v", got)
 	}
 }

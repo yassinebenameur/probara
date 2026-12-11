@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -73,12 +74,21 @@ func (c *RedisChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 	if config.TLSSkipVerify != nil && *config.TLSSkipVerify && opts.TLSConfig != nil {
 		opts.TLSConfig.InsecureSkipVerify = true
 	}
+	// crypto/tls.Dialer (go-redis's own dialer) names the server after the
+	// dialled address when ServerName is empty, as pasted TLS material on a
+	// redis:// URL leaves it. Fix it to the configured host here: the guard
+	// dials a vetted IP, and verification must use the name, never that IP.
+	if opts.TLSConfig != nil && opts.TLSConfig.ServerName == "" {
+		opts.TLSConfig.ServerName = hostOnly(opts.Addr)
+	}
+	var capture tlsCapture
+	capture.hook(opts.TLSConfig)
 
 	opts.DialTimeout = timeout
 	opts.ReadTimeout = timeout
 	opts.WriteTimeout = timeout
 	opts.MaxRetries = -1 // single attempt; the scheduler owns retry cadence
-	opts.Dialer = newDialGuard(c.blockPrivateIPs, c.allowedCIDRs, timeout).DialContext
+	opts.Dialer = redisDialer(newDialGuard(c.blockPrivateIPs, c.allowedCIDRs, timeout), opts.TLSConfig, timeout)
 
 	client := redis.NewClient(opts)
 	defer client.Close()
@@ -88,13 +98,16 @@ func (c *RedisChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 	latencyMs := time.Since(startTime).Milliseconds()
 
 	if err != nil {
-		return dbErrorResult(classifyDBError(err), err, &latencyMs)
+		return dbErrorResult(classifyRedisError(err), err, &latencyMs)
 	}
 
 	// INFO is best-effort enrichment: role/version/clients/memory for the
 	// detail panel and the optional role assertion. ACL users without INFO
 	// permission still get a working PING monitor.
 	metrics := &dbMetrics{}
+	if opts.TLSConfig != nil {
+		metrics.TLS = capture.info(opts.TLSConfig.ServerName)
+	}
 	info, infoErr := client.Info(ctx, "server", "replication", "clients", "memory").Result()
 	if infoErr == nil {
 		fields := parseRedisInfo(info)
@@ -129,6 +142,47 @@ func (c *RedisChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 	}
 
 	return dbLatencyResult("redis", latencyMs, config.MaxLatencyMs, config.WarnLatencyMs, metrics)
+}
+
+// redisDialer is the go-redis Dialer of a check: the SSRF-guarded TCP dial,
+// then, when tlsCfg is set, the TLS handshake. go-redis applies
+// Options.TLSConfig only in its default dialer (NewDialer), which a custom
+// Dialer replaces, so without this step a TLS monitor would talk plaintext
+// and send AUTH in the clear. The handshake is bounded by the check timeout
+// on top of the context go-redis passes (its DialTimeout and the command's).
+func redisDialer(guard *dialGuard, tlsCfg *tls.Config, timeout time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := guard.DialContext(ctx, network, addr)
+		if err != nil || tlsCfg == nil {
+			return conn, err
+		}
+		hctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		tlsConn := tls.Client(conn, tlsCfg)
+		if err := tlsConn.HandshakeContext(hctx); err != nil {
+			_ = conn.Close()
+			return nil, &redisTLSError{err: err}
+		}
+		return tlsConn, nil
+	}
+}
+
+// redisTLSError is a failed TLS handshake. go-redis returns the dial error
+// as is, so the checker can tell it from an AUTH failure: classifyDBError
+// would file "certificate signed by unknown authority" under auth.
+type redisTLSError struct{ err error }
+
+func (e *redisTLSError) Error() string { return "tls handshake: " + e.err.Error() }
+func (e *redisTLSError) Unwrap() error { return e.err }
+
+// classifyRedisError is classifyDBError with a failed TLS handshake filed
+// under tls.
+func classifyRedisError(err error) string {
+	var tlsErr *redisTLSError
+	if errors.As(err, &tlsErr) {
+		return "tls"
+	}
+	return classifyDBError(err)
 }
 
 // parseRedisInfo extracts key:value lines from an INFO response.
