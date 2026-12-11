@@ -32,6 +32,8 @@ import GrpcForm from './GrpcForm';
 import TcpForm from './TcpForm';
 import PrometheusForm from './PrometheusForm';
 import DomainForm from './DomainForm';
+import UdpForm from './UdpForm';
+import NtpForm from './NtpForm';
 import WebsocketForm from './WebsocketForm';
 import DatabaseForm from './DatabaseForm';
 import HttpMonitorForm, { MethodUrlRow, sectionsWithErrors } from './HttpMonitorForm';
@@ -85,6 +87,8 @@ const MONITOR_TYPE_META: MonitorTypeMeta[] = [
   typeMeta('tcp', { description: 'Connect to a host and port', category: 'Network', namePlaceholder: 'Postgres port reachability' }),
   typeMeta('sip', { description: 'OPTIONS, REGISTER, test calls', category: 'Network', namePlaceholder: 'My SIP server' }),
   typeMeta('domain', { description: 'Registration expiry via RDAP/WHOIS', category: 'Network', namePlaceholder: 'example.com registration' }),
+  typeMeta('udp', { description: 'Send a datagram, match the reply', category: 'Network', namePlaceholder: 'Game server query' }),
+  typeMeta('ntp', { description: 'Time server offset and stratum', category: 'Network', namePlaceholder: 'Office time server' }),
   typeMeta('postgres', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'Postgres production' }),
   typeMeta('mysql', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'MySQL production' }),
   typeMeta('redis', { description: 'Connect and PING latency', category: 'Databases & brokers', namePlaceholder: 'Redis cache' }),
@@ -114,6 +118,8 @@ const TYPE_FORMS: Partial<Record<MonitorType, ComponentType<MonitorFormProps>>> 
   tcp: TcpForm,
   websocket: WebsocketForm,
   domain: DomainForm,
+  udp: UdpForm,
+  ntp: NtpForm,
 };
 
 const isDatabaseType = (type: MonitorType): type is DatabaseMonitorType => type in DB_TYPE_META;

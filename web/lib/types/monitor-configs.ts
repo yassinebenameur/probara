@@ -18,7 +18,9 @@ export type MonitorType =
   | "mysql"
   | "websocket"
   | "prometheus"
-  | "domain";
+  | "domain"
+  | "udp"
+  | "ntp";
 
 // Secret config fields (passwords, connection strings) are write-only: the
 // API returns "***" in their place, and submitting "***" back keeps the
@@ -496,7 +498,30 @@ export type MonitorConfig =
   | MySQLMonitorConfig
   | WebSocketMonitorConfig
   | PrometheusMonitorConfig
-  | DomainMonitorConfig;
+  | DomainMonitorConfig
+  | UDPMonitorConfig
+  | NTPMonitorConfig;
+
+// UDP request/reply (shared/models/udp.go). Exactly one of send (backslash
+// escapes decoded: \\ \n \r \t \0 \xHH) and send_hex; at least one of
+// expect (same escapes) and expect_regex. read_limit_bytes absent means 1024.
+export interface UDPMonitorConfig {
+  host: string;
+  port: number;
+  send?: string;
+  send_hex?: string;
+  expect?: string;
+  expect_regex?: string;
+  read_limit_bytes?: number;
+}
+
+// NTP server (shared/models/ntp.go). port absent means 123.
+export interface NTPMonitorConfig {
+  host: string;
+  port?: number;
+  max_offset_ms?: number;
+  max_stratum?: number;
+}
 
 // Domain registration expiry (shared/models/domain.go). min_days_valid absent
 // means 30 days.

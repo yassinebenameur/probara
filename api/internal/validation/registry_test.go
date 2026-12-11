@@ -171,9 +171,9 @@ func TestValidatorRegistry_Types(t *testing.T) {
 	types := registry.Types()
 
 	// HTTP, Ping, DNS, GRPC, Group, Agent, Push, SIP, Synthetic API, Synthetic Browser,
-	// Redis, Postgres, MongoDB, RabbitMQ, TCP, MySQL, WebSocket, Prometheus, Domain = 19 types
-	if len(types) != 19 {
-		t.Errorf("Expected 19 types, got %d", len(types))
+	// Redis, Postgres, MongoDB, RabbitMQ, TCP, MySQL, WebSocket, Prometheus, Domain, UDP, NTP = 21 types
+	if len(types) != 21 {
+		t.Errorf("Expected 21 types, got %d", len(types))
 	}
 }
 

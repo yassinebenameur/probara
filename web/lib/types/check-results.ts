@@ -8,6 +8,8 @@ import type {
   SyntheticBrowserMetricsEnvelope,
   TCPMetricsEnvelope,
   WebSocketMetricsEnvelope,
+  UDPMetricsEnvelope,
+  NTPMetricsEnvelope,
 } from './check-metrics';
 
 // Check Result types
@@ -27,7 +29,9 @@ export interface CheckResult {
     | WebSocketMetricsEnvelope
     | SIPMetricsEnvelope
     | SyntheticAPIMetricsEnvelope
-    | SyntheticBrowserMetricsEnvelope;
+    | SyntheticBrowserMetricsEnvelope
+    | UDPMetricsEnvelope
+    | NTPMetricsEnvelope;
   location_id?: string; // Absent = default fleet
   location_name?: string;
   created_at: string;

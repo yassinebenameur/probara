@@ -101,6 +101,8 @@ const SUPPORTED_TYPES = [
   { value: 'websocket', description: 'WebSocket connect + message checks' },
   { value: 'prometheus', description: 'PromQL query + numeric threshold checks' },
   { value: 'domain', description: 'Domain registration expiry (RDAP/WHOIS)' },
+  { value: 'udp', description: 'UDP request + expected reply checks' },
+  { value: 'ntp', description: 'NTP server offset + stratum checks' },
 ];
 
 // Step indicator component
@@ -318,7 +320,9 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       case 'dns':
         return resolve(row, 'host', 'host');
       case 'grpc':
-      case 'tcp': {
+      case 'tcp':
+      case 'udp':
+      case 'ntp': {
         const host = resolve(row, 'host', 'host');
         if (host === '-') return '-';
         const port = resolve(row, 'port', 'port');

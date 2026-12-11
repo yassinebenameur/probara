@@ -22,6 +22,8 @@ import {
   TCPMonitorConfig,
   PrometheusMonitorConfig,
   DomainMonitorConfig,
+  UDPMonitorConfig,
+  NTPMonitorConfig,
 } from './types';
 
 function cloneObject<T>(value: T): T {
@@ -94,6 +96,10 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
       return cloneObject(monitor.config as PrometheusMonitorConfig);
     case 'domain':
       return cloneObject(monitor.config as DomainMonitorConfig);
+    case 'udp':
+      return cloneObject((monitor.config as UDPMonitorConfig | undefined) || { host: '', port: 0 });
+    case 'ntp':
+      return cloneObject((monitor.config as NTPMonitorConfig | undefined) || { host: '' });
     case 'websocket': {
       const cfg = (monitor.config as WebSocketMonitorConfig | undefined) || { url: '' };
       return cloneObject(cfg);

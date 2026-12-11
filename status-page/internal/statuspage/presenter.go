@@ -60,6 +60,12 @@ func newMonitorPresenters() map[string]monitorPresenter {
 		"domain": regularMonitorPresenter{
 			urlExtractor: func(configJSON []byte) string { return extractConfigString(configJSON, "domain") },
 		},
+		"udp": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
+		"ntp": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
 		"agent": regularMonitorPresenter{
 			urlExtractor: func(_ []byte) string { return "System Agent" },
 		},
@@ -119,7 +125,7 @@ func extractSIPTarget(configJSON []byte) string {
 }
 
 // extractHostPortTarget renders a "host:port" target for raw connect checks
-// (TCP), falling back to just the host when no port is configured.
+// (TCP, UDP, NTP), falling back to just the host when no port is configured.
 func extractHostPortTarget(configJSON []byte) string {
 	var config map[string]interface{}
 	if err := json.Unmarshal(configJSON, &config); err != nil {

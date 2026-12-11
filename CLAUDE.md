@@ -1476,7 +1476,7 @@ or imported groups come back empty. Any other path that creates groups through
   (`app/monitors/[id]/page.tsx`) reads `useMonitorDetail` (data, run-now,
   pause, delete, history reset) and renders header, aside and tab
   components from `components/monitors/detail/`; its Server panel facts are
-  `lib/monitor-server-facts.ts` (database, TCP) and `lib/sip-metrics.ts`.
+  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP) and `lib/sip-metrics.ts`.
   The dashboard (`app/page.tsx`) reads `useDashboardData` and
   `useProblemTraces` and lays out the cards in `components/dashboard/`
   (grid cells and list limits in its `layout.ts`).
@@ -1815,6 +1815,20 @@ or imported groups come back empty. Any other path that creates groups through
   `dockerDeploySnippets` test). Echo spacing and the prober's deadline are
   `models.PingMonitorConfig.PingSchedule` over the time left after
   resolving; the API's `ValidatePingSchedule` uses the same function.
+- **UDP and NTP** (`udp_checker.go`, `ntp_checker.go`) dial a connected UDP
+  socket through `dialGuard`, send one datagram and never retransmit (a
+  datagram can act on the target); `udpArm` unblocks the read when the
+  worker shuts down, which reports an `Interrupted` error. NTP sends 64
+  random bits as its transmit timestamp (T1 stays local) and accepts only a
+  server-mode reply echoing them, reading past anything else; that echo check
+  is the anti-spoof, keep it. Payload escapes are
+  `models.DecodeEscapes`/`EscapeBytes` (`shared/models/udp.go`), mirrored for
+  form checks by `decodedEscapeLength` (`web/lib/monitor-form/udp.ts`);
+  `expect_regex` compiles through `CompileUDPExpectRegex` and matches
+  `Latin1View` of the reply (one character per byte, ASCII-only pattern),
+  mirrored by `validateUdpForm`; change each pair together. A UDP
+  `POST /monitors/test` needs write access (`handlers/monitors/checks.go`,
+  beside the domain gate).
 - **Failed HTTP response capture** (`http_failure_capture.go`) is always on
   for non-success results with a response: redact the whole read body
   (`secretRedactor` + `redactCredentialFields`), then cut by encoded size;

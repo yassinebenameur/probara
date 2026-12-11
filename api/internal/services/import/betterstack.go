@@ -42,7 +42,7 @@ var betterStackHTTPTypes = map[string]bool{
 // betterStackSkipReasons explains, per monitor type, why there is nothing
 // faithful to import.
 var betterStackSkipReasons = map[string]string{
-	"udp":        "UDP checks are not implemented",
+	"udp":        "a Better Stack UDP check is not translated - recreate it as a udp monitor with its payload and expected reply",
 	"smtp":       "an SMTP server check would degrade to a bare TCP connect",
 	"pop":        "a POP3 server check would degrade to a bare TCP connect",
 	"imap":       "an IMAP server check would degrade to a bare TCP connect",

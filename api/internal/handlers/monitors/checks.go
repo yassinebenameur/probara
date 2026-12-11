@@ -114,6 +114,13 @@ func (h *Handlers) TestMonitorConfig(w http.ResponseWriter, r *http.Request) {
 		apierrors.WriteForbiddenError(w, "testing a domain lookup requires write permission (registries rate-limit lookups)")
 		return
 	}
+	// A UDP test sends a caller-chosen datagram to a caller-chosen host from
+	// the worker: the same gate keeps a read-only credential from using the
+	// worker as a packet sender. NTP tests stay open (a fixed, harmless query).
+	if req.Type == models.MonitorTypeUDP && !ctxpkg.CanWrite(r.Context()) {
+		apierrors.WriteForbiddenError(w, "testing a UDP check requires write permission (it sends a datagram of your choosing)")
+		return
+	}
 	config, err := h.service.ResolveTestConfig(r.Context(), tenantUUID, monitorID, req.Type, req.Config)
 	if err != nil {
 		if errors.Is(err, monitorservice.ErrMonitorTypeMismatch) {
