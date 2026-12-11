@@ -253,7 +253,11 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). A client
   library whose TLS lives in its default dialer (go-redis) loses it when
   handed the dial guard: the checker does the handshake in its own dialer
-  (`redisDialer`, `TestRedisChecker_TLSAgainstPlaintextFails`). The expiry
+  (`redisDialer`, `TestRedisChecker_TLSAgainstPlaintextFails`). Whether a
+  Redis or RabbitMQ check uses TLS is `UsesTLS()` on its shared config
+  (`shared/models/db_tls.go`: TLS scheme, `tls_enabled` or pasted material,
+  in either connection mode); amqp091 wraps TLS only for `amqps`, so the
+  checker rewrites the URL (`amqpsURL`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.

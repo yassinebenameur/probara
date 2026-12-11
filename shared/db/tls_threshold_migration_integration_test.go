@@ -54,7 +54,7 @@ func TestStripUnsupportedTLSThresholdMigration(t *testing.T) {
 		return id
 	}
 	stripped := map[uuid.UUID]string{}
-	for _, typ := range []string{"grpc", "websocket", "postgres", "mysql", "mongodb", "rabbitmq", "mssql"} {
+	for _, typ := range []string{"grpc", "websocket", "postgres", "mysql", "mongodb", "rabbitmq", "mssql", "redis"} {
 		stripped[monitor(typ, `{"host":"db.example.com","tls_min_days_valid":14}`)] = `{"host": "db.example.com"}`
 	}
 	kept := map[uuid.UUID]string{}

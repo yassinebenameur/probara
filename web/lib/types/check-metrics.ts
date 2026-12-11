@@ -470,9 +470,7 @@ export interface HTTPTimingInfo {
 }
 
 // A check's certificate snapshot (Go shared/tlscert Info) at
-// metrics_data.<type>.tls; tlscert.MetricsPaths lists the types that record
-// one (HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, WSS, PostgreSQL, MySQL,
-// MongoDB, RabbitMQ, SMTP, IMAP, POP3, SQL Server).
+// metrics_data.<type>.tls, recorded by every type in tlscert.MetricsPaths.
 export interface TLSCertInfo {
   version?: string;
   cipher_suite?: string;

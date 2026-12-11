@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -42,7 +44,15 @@ func (c *RabbitMQChecker) Check(ctx context.Context, configRaw json.RawMessage, 
 	defer cancel()
 
 	connString := config.ConnectionString
-	useTLS := config.TLSEnabled != nil && *config.TLSEnabled
+	// UsesTLS is the one rule (shared/models): amqps://, tls_enabled or
+	// pasted material means TLS in either mode. amqp091 wraps TLS only for
+	// the amqps scheme, so an amqp:// URL with TLS options is rewritten to
+	// it; otherwise the TLS config would be dropped and PLAIN credentials
+	// sent in the clear.
+	useTLS := config.UsesTLS()
+	if connString != "" && useTLS {
+		connString = amqpsURL(connString)
+	}
 	if connString == "" {
 		uri := amqp.URI{
 			Scheme:   "amqp",
@@ -113,4 +123,20 @@ func (c *RabbitMQChecker) Check(ctx context.Context, configRaw json.RawMessage, 
 	}
 
 	return dbLatencyResult("rabbitmq", latencyMs, config.MaxLatencyMs, config.WarnLatencyMs, metrics)
+}
+
+// amqpsURL rewrites an amqp:// connection string to amqps://, keeping an
+// explicit port; only a URL without one moves to the TLS default, 5671.
+// Anything else (amqps:// already, or a string that does not parse, which
+// amqp.ParseURI then refuses without quoting it) comes back unchanged.
+func amqpsURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "amqp") {
+		return raw
+	}
+	u.Scheme = "amqps"
+	if u.Port() == "" {
+		u.Host = net.JoinHostPort(u.Hostname(), "5671")
+	}
+	return u.String()
 }

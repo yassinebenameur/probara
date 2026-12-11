@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -21,8 +22,11 @@ import (
 // fakeRedis speaks just enough RESP for the checker: HELLO is refused (the
 // client falls back to AUTH, as against Redis 5), AUTH checks the password,
 // CLIENT SETINFO is refused (tolerated by the client), PING and INFO answer.
-// It records the raw bytes of every connection before any TLS, so a test can
-// see what crossed the wire, and the commands it decoded.
+// Like a real Redis it never answers bytes that are not RESP, a TLS
+// ClientHello included: it waits for more until the client hangs up. It
+// records the raw bytes of every connection before any TLS, so a test can
+// see what crossed the wire, the commands it decoded, and how many
+// connections the client has closed.
 type fakeRedis struct {
 	addr     string
 	password string
@@ -30,6 +34,7 @@ type fakeRedis struct {
 	mu       sync.Mutex
 	raw      []*bytes.Buffer
 	commands [][]string
+	closed   int
 }
 
 // startFakeRedis listens on 127.0.0.1; a non-nil cert serves TLS on the
@@ -94,18 +99,37 @@ func (s *fakeRedis) sawCommand(name string, args ...string) bool {
 	return false
 }
 
+// accepted and closedByClient count connections: every one accepted, and
+// those whose client has hung up (or that failed a TLS handshake).
+func (s *fakeRedis) accepted() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.raw)
+}
+
+func (s *fakeRedis) closedByClient() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
 func (s *fakeRedis) serve(c net.Conn) {
-	defer c.Close()
+	defer func() {
+		c.Close()
+		s.mu.Lock()
+		s.closed++
+		s.mu.Unlock()
+	}()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	r := bufio.NewReader(c)
 	for {
 		cmd, err := readRESPCommand(r)
+		if err == errNotRESP {
+			// Real Redis stays silent and keeps reading.
+			_, _ = io.Copy(io.Discard, r)
+			return
+		}
 		if err != nil {
-			if err != io.EOF {
-				// What Redis answers to bytes that are not RESP, a TLS
-				// ClientHello included, before it closes the connection.
-				_, _ = io.WriteString(c, "-ERR Protocol error: invalid multibulk length\r\n")
-			}
 			return
 		}
 		s.mu.Lock()
@@ -137,13 +161,14 @@ func (s *fakeRedis) serve(c net.Conn) {
 	}
 }
 
+var errNotRESP = errors.New("not a RESP array")
+
 // readRESPCommand reads one command: an array of bulk strings.
 func readRESPCommand(r *bufio.Reader) ([]string, error) {
-	// Redis answers whatever arrived; a ClientHello need not hold a newline.
 	if first, err := r.Peek(1); err != nil {
 		return nil, io.EOF
 	} else if first[0] != '*' {
-		return nil, fmt.Errorf("not a RESP array: %#x", first[0])
+		return nil, errNotRESP
 	}
 	line, err := r.ReadString('\n')
 	if err != nil {
@@ -307,22 +332,100 @@ func TestRedisChecker_RedissURLUsesTLS(t *testing.T) {
 }
 
 // tls_enabled against a plaintext Redis fails on the handshake, before any
-// credential is sent, instead of silently connecting in clear text.
+// credential is sent, instead of silently connecting in clear text. A real
+// Redis never answers a ClientHello, so the handshake ends on its own budget,
+// before the check's deadline, with a message that names the likely cause,
+// and nothing is left dialing once the check has returned.
 func TestRedisChecker_TLSAgainstPlaintextFails(t *testing.T) {
 	srv := startFakeRedis(t, nil, redisTestPassword)
 
+	began := time.Now()
 	res := NewRedisChecker(false, nil).Check(context.Background(), redisConfig(t, map[string]any{
 		"host": "127.0.0.1", "port": srv.port(), "password": redisTestPassword, "tls_enabled": true,
-	}), 5)
+	}), 2)
+	took := time.Since(began)
 	if res.Status == "success" {
 		t.Fatalf("tls_enabled against a plaintext server succeeded: %s", res.MetricsData)
 	}
-	if msg := errText(res.ErrorMessage); !strings.HasPrefix(msg, "tls: tls handshake:") {
-		t.Fatalf("error = %q, want a tls handshake error", msg)
+	if msg := errText(res.ErrorMessage); !strings.HasPrefix(msg, "tls: handshake timed out") || !strings.Contains(msg, "plaintext Redis port") {
+		t.Fatalf("error = %q, want the handshake timeout that names a plaintext port", msg)
+	}
+	if took >= 2*time.Second {
+		t.Fatalf("the check took %s, past its 2s timeout", took)
 	}
 	assertRedisWire(t, srv, true)
 	if srv.sawCommand("AUTH") || srv.sawCommand("HELLO") {
 		t.Fatal("a command reached the plaintext server")
+	}
+	assertDialedOnceAndDone(t, srv)
+}
+
+// assertDialedOnceAndDone checks the server saw exactly one connection, that
+// the client has closed it, and that no retry arrives afterwards.
+func assertDialedOnceAndDone(t *testing.T, srv *fakeRedis) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for srv.closedByClient() < srv.accepted() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := srv.closedByClient(); got != srv.accepted() {
+		t.Fatalf("%d of %d connection(s) still open after the check returned", srv.accepted()-got, srv.accepted())
+	}
+	time.Sleep(500 * time.Millisecond) // go-redis's retry backoff is 100ms
+	if n := srv.accepted(); n != 1 {
+		t.Fatalf("the server accepted %d connections, want exactly 1 (no dial retries)", n)
+	}
+}
+
+// A refused certificate costs one connection, not one per dial retry.
+func TestRedisChecker_FailedHandshakeDialsOnce(t *testing.T) {
+	cert, _, _ := redisTestServerCert(t)
+	srv := startFakeRedis(t, &cert, redisTestPassword)
+
+	res := NewRedisChecker(false, nil).Check(context.Background(), redisConfig(t, map[string]any{
+		"host": "localhost", "port": srv.port(), "password": redisTestPassword, "tls_enabled": true,
+	}), 5)
+	if res.Status == "success" || !strings.HasPrefix(errText(res.ErrorMessage), "tls: tls handshake:") {
+		t.Fatalf("status %q error %q, want a tls handshake error", res.Status, errText(res.ErrorMessage))
+	}
+	assertDialedOnceAndDone(t, srv)
+}
+
+// tls_enabled on a redis:// URL means TLS, as rediss:// does.
+func TestRedisChecker_TLSEnabledOnRedisURL(t *testing.T) {
+	cert, _, _ := redisTestServerCert(t)
+	srv := startFakeRedis(t, &cert, redisTestPassword)
+
+	res := NewRedisChecker(false, nil).Check(context.Background(), redisConfig(t, map[string]any{
+		"connection_string": fmt.Sprintf("redis://:%s@localhost:%d/0", redisTestPassword, srv.port()),
+		"tls_enabled":       true, "tls_skip_verify": true,
+	}), 5)
+	if res.Status != "success" {
+		t.Fatalf("status = %q (%s), want success", res.Status, errText(res.ErrorMessage))
+	}
+	assertRedisWire(t, srv, true)
+	if info := recordedTLS(t, res.MetricsData, "redis"); info == nil || info.ServerName != "localhost" {
+		t.Fatalf("redis.tls = %+v", info)
+	}
+}
+
+// In URL mode the certificate is verified against the URL's host, never a
+// leftover host field sent next to it.
+func TestRedisChecker_URLModeVerifiesURLHost(t *testing.T) {
+	cert, root, _ := redisTestServerCert(t)
+	srv := startFakeRedis(t, &cert, redisTestPassword)
+
+	res := NewRedisChecker(false, nil).Check(context.Background(), redisConfig(t, map[string]any{
+		"connection_string": fmt.Sprintf("redis://:%s@localhost:%d/0", redisTestPassword, srv.port()),
+		"host":              "stale.example.com",
+		"tls_ca_pem":        caPEM(root),
+	}), 5)
+	if res.Status != "success" {
+		t.Fatalf("status = %q (%s), want success verified as localhost", res.Status, errText(res.ErrorMessage))
+	}
+	assertRedisWire(t, srv, true)
+	if info := recordedTLS(t, res.MetricsData, "redis"); info == nil || info.ServerName != "localhost" || info.VerifiedChains != 1 {
+		t.Fatalf("redis.tls = %+v", info)
 	}
 }
 

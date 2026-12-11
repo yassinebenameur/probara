@@ -31,6 +31,9 @@ func TestRedisConfigValidator(t *testing.T) {
 		{"valid full fields", `{"host":"redis.internal","port":6380,"username":"probe","password":"pw","db":2,"tls_enabled":true,"max_latency_ms":250}`, false},
 		{"valid connection string", `{"connection_string":"redis://user:pw@redis.internal:6379/0"}`, false},
 		{"valid rediss scheme", `{"connection_string":"rediss://redis.internal:6380"}`, false},
+		// The worker dials these as rediss:// (shared/models RedisMonitorConfig.UsesTLS).
+		{"tls_enabled on a redis URL", `{"connection_string":"redis://redis.internal:6380","tls_enabled":true}`, false},
+		{"ca pem on a redis URL", `{"connection_string":"redis://redis.internal:6380","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, false},
 		{"masked connection string passes", `{"connection_string":"***"}`, false},
 		{"wrong scheme", `{"connection_string":"http://redis.internal"}`, true},
 		{"missing host and connection string", `{"port":6379}`, true},
@@ -85,6 +88,9 @@ func TestRabbitMQConfigValidator(t *testing.T) {
 		{"valid full fields", `{"host":"mq.internal","port":5671,"username":"probe","password":"pw","vhost":"/prod","tls_enabled":true,"max_latency_ms":300}`, false},
 		{"valid connection string", `{"connection_string":"amqp://user:pw@mq.internal:5672/vhost"}`, false},
 		{"valid amqps scheme", `{"connection_string":"amqps://mq.internal:5671/"}`, false},
+		// The worker dials these as amqps:// (shared/models RabbitMQMonitorConfig.UsesTLS).
+		{"tls_enabled on an amqp URL", `{"connection_string":"amqp://user:pw@mq.internal:5671/","tls_enabled":true}`, false},
+		{"ca pem on an amqp URL", `{"connection_string":"amqp://user:pw@mq.internal/","tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"}`, false},
 		{"masked connection string passes", `{"connection_string":"***"}`, false},
 		{"wrong scheme", `{"connection_string":"mqtt://mq.internal"}`, true},
 		{"missing host and connection string", `{"username":"probe"}`, true},

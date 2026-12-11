@@ -148,7 +148,7 @@ export default function CertificateInventory({ initialFilter }: { initialFilter:
       <EmptyState
         icon={<ShieldCheck strokeWidth={1.5} />}
         title="No certificates yet"
-        description="Certificates appear here as monitors that speak TLS run their checks: HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, secure WebSocket, PostgreSQL, MySQL, MongoDB and RabbitMQ."
+        description="Certificates appear here as TLS-capable monitors run their checks with TLS on."
       />
     );
   }
