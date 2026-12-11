@@ -378,6 +378,7 @@ func NewServer(cfg *config.APIConfig, log *logger.Logger, metricsRegistry *metri
 			mountMaintenanceWindowRoutes(r, maintenanceHandlers)
 
 			mountMonitorRoutes(r, monitorHandlers, importHdlrs, depSuggestHdlrs, aiLabelHdlrs, metricsQueryHandlers, agentHandlers, pushHandlers, maintenanceHandlers)
+			mountInventoryRoutes(r, dbClient, log) // certificate and domain inventory (routes_inventory.go)
 
 			// Legacy custom-agent push — retired 2026-11-18, superseded by
 			// OTLP below. A 410 tombstone that names the successor.

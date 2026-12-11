@@ -2,12 +2,12 @@ import { formatClockOffset, formatLossPct, formatRoundTrip, pluralize } from './
 import { formatBytes } from './metrics';
 import { isMailType } from './monitor-form/mail';
 import { PING_DEFAULT_COUNT, PING_DEFAULT_INTERVAL_MS } from './monitor-form/ping';
+import { formatFingerprint, inventoryLinkForMonitor } from './certificate-inventory';
 import { certificateExpiryLabel, certificateExpiryWarns } from './tls-cert';
 import type {
   CheckResult,
   DBMetricsEnvelope,
   HTTPMetricsEnvelope,
-  MSSQLMetrics,
   HTTPMonitorConfig,
   MailMetricsEnvelope,
   MailServerConfig,
@@ -30,6 +30,8 @@ export interface ServerFact {
   label: string;
   value: string;
   tone?: 'warning' | 'note';
+  /** The value links here (the certificate row: the inventory). */
+  href?: string;
 }
 
 const isDatabaseMonitorType = (t: string): boolean =>
@@ -37,10 +39,11 @@ const isDatabaseMonitorType = (t: string): boolean =>
 
 // Type-specific facts for the monitor page's Server panel: what the database
 // or broker reported about itself, the TCP or mail server TLS version, the
-// certificate an HTTPS, TLS-wrapped TCP or mail check saw, a mail server's
-// greeting, a ping's loss and round trip, a UDP check's last reply and an NTP
-// server's offset and stratum, read from the newest result that carries the
-// type's metrics. SIP facts come from
+// certificate the check saw (any type that records one), a mail server's
+// greeting, an SSH server's version, host key and login, a ping's loss and
+// round trip, a UDP check's last reply and an NTP server's offset and
+// stratum, read from the newest result that carries the type's metrics. SIP
+// facts come from
 // lib/sip-metrics.ts (sipFacts); components/monitors/detail/ServerFactRows.tsx
 // renders both. Empty when the type has nothing to add.
 export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFact[] {
@@ -133,13 +136,6 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
       for (const hint of mongoHints) {
         rows.push({ key: hint, label: 'Note', tone: 'note', value: hint });
       }
-      if (monitor.type === 'mssql') {
-        // Recorded only when the monitor asks for encryption (worker
-        // mssql_checker.go). There is no tls_min_days_valid on this type, so
-        // the row never warns and no tls_expiry alert opens.
-        const cert = certificateFact((dbMetrics as MSSQLMetrics).tls);
-        if (cert) rows.push(cert);
-      }
     }
   }
   if (monitor.type === 'ssh') {
@@ -169,8 +165,7 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
     if (cfg?.use_tls) {
       rows.push({ key: 'tls', label: 'TLS', value: tcpMetrics?.tls_version || 'Enabled' });
     }
-    const cert = certificateFact(tcpMetrics?.tls, cfg?.tls_min_days_valid);
-    if (cert) rows.push(cert);
+    rows.push(...certificateFacts(monitor, tcpMetrics?.tls, cfg?.tls_min_days_valid));
   }
   if (isMailType(monitor.type)) {
     const kind = monitor.type;
@@ -181,14 +176,23 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
     if (cfg?.security && cfg.security !== 'none') {
       rows.push({ key: 'tls', label: 'TLS', value: mail?.tls_version || (cfg.security === 'starttls' ? 'STARTTLS' : 'Enabled') });
     }
-    const cert = certificateFact(mail?.tls, cfg?.tls_min_days_valid);
-    if (cert) rows.push(cert);
+    rows.push(...certificateFacts(monitor, mail?.tls, cfg?.tls_min_days_valid));
   }
   if (monitor.type === 'http') {
     const cfg = monitor.config as HTTPMonitorConfig | undefined;
     const latest = results.find((r) => Boolean((r.metrics_data as HTTPMetricsEnvelope | undefined)?.http?.tls));
-    const cert = certificateFact((latest?.metrics_data as HTTPMetricsEnvelope | undefined)?.http?.tls, cfg?.tls_min_days_valid);
-    if (cert) rows.push(cert);
+    rows.push(...certificateFacts(monitor, (latest?.metrics_data as HTTPMetricsEnvelope | undefined)?.http?.tls, cfg?.tls_min_days_valid));
+  }
+  // Every other type that records a certificate keeps it at
+  // metrics_data.<type>.tls (Go tlscert.MetricsPaths); none of them has a
+  // tls_expiry window, so only an expired certificate warns. SQL Server's is
+  // recorded only when the monitor asks for encryption. SIP's lives in
+  // lib/sip-metrics.ts with the rest of its facts; the mail types, which have
+  // a window, are handled above.
+  if (monitor.type !== 'http' && monitor.type !== 'tcp' && monitor.type !== 'sip' && !isMailType(monitor.type)) {
+    const tlsOf = (r: CheckResult | undefined) =>
+      (r?.metrics_data as Record<string, { tls?: TLSCertInfo } | undefined> | undefined)?.[monitor.type]?.tls;
+    rows.push(...certificateFacts(monitor, tlsOf(results.find((r) => Boolean(tlsOf(r))))));
   }
   if (monitor.type === 'ping') {
     const latest = results.find((r) => Boolean((r.metrics_data as PingMetricsEnvelope | undefined)?.ping));
@@ -240,12 +244,29 @@ function ntpFacts(ntp: NonNullable<NTPMetricsEnvelope['ntp']>, cfg?: NTPMonitorC
 /**
  * The certificate row: when the earliest certificate of the chain expires
  * (an intermediate is named), a warning inside tls_min_days_valid, as the
- * tls_expiry alert sees it.
+ * tls_expiry alert sees it; it links to the monitor's certificates in the
+ * inventory. Then the leaf's fingerprint, when the worker recorded one.
  */
-function certificateFact(tls: TLSCertInfo | undefined, minDaysValid?: number): ServerFact | null {
+function certificateFacts(monitor: Monitor, tls: TLSCertInfo | undefined, minDaysValid?: number): ServerFact[] {
   const value = tls ? certificateExpiryLabel(tls) : '';
-  if (!tls || !value) return null;
-  return { key: 'certificate', label: 'Certificate', value, tone: certificateExpiryWarns(tls, minDaysValid) ? 'warning' : undefined };
+  if (!tls || !value) return [];
+  const rows: ServerFact[] = [
+    {
+      key: 'certificate',
+      label: 'Certificate',
+      value,
+      tone: certificateExpiryWarns(tls, minDaysValid) ? 'warning' : undefined,
+      href: inventoryLinkForMonitor(monitor.id),
+    },
+  ];
+  if (tls.fingerprint_sha256) {
+    rows.push({
+      key: 'fingerprint',
+      label: 'SHA-256',
+      value: formatFingerprint({ fingerprint: tls.fingerprint_sha256, fingerprint_derived: false }),
+    });
+  }
+  return rows;
 }
 
 /** A ping's last measurement: loss, round trip, and the echo schedule used. */

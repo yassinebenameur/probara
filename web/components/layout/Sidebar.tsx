@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Building2,
+  ShieldCheck,
 } from 'lucide-react';
 import { getIncidents, logout } from '@/lib/api';
 import { clearApiKey, hasApiKey } from '@/lib/auth';
@@ -66,6 +67,7 @@ const navGroups: { key: string; items: NavItem[] }[] = [
       { name: 'Monitors', href: '/monitors', icon: Activity },
       { name: 'Locations', href: '/locations', icon: MapPin, also: ['/mesh'] },
       { name: 'Dependencies', href: '/dependencies', icon: Workflow },
+      { name: 'Certificates', href: '/certificates', icon: ShieldCheck },
       { name: 'Discovery', href: '/discovery', icon: Radar },
       { name: 'Maintenance', href: '/maintenance', icon: Wrench },
       { name: 'Status pages', href: '/status-pages', icon: FileText },

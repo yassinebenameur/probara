@@ -557,7 +557,7 @@ go run ./cmd/admin/migrate_sensitive_headers`,
         {
           type: 'paragraph',
           text:
-            '`HTTP_BLOCK_PRIVATE_IPS=true` is the recommended setting; the code default is `false`, and neither the Helm chart nor Compose sets it, so set it on every worker that runs inside a network it should not reach. Despite its historical name, the guard is shared by HTTP, synthetic API, TCP, UDP, NTP, SSH, gRPC, PostgreSQL, MySQL, SQL Server (its Browser lookup for a named instance included), MongoDB, Redis, broker, SIP, ping (the target is resolved and vetted once, and echoes go to the vetted address), a DNS monitor\'s custom nameserver, and other worker dial paths. Synthetic browser journeys are the exception: Chromium resolves and connects on its own, and the policy is not applied to it at all, so a browser monitor reaches whatever its worker\'s network reaches.',
+            '`HTTP_BLOCK_PRIVATE_IPS=true` is the recommended setting; the code default is `false`, and neither the Helm chart nor Compose sets it, so set it on every worker that runs inside a network it should not reach. Despite its historical name, the guard is shared by HTTP, synthetic API, TCP, UDP, NTP, SSH, SMTP, IMAP, POP3, gRPC, PostgreSQL, MySQL, SQL Server (its Browser lookup for a named instance included), MongoDB, Redis, broker, SIP, ping (the target is resolved and vetted once, and echoes go to the vetted address), a DNS monitor\'s custom nameserver, and other worker dial paths. Synthetic browser journeys are the exception: Chromium resolves and connects on its own, and the policy is not applied to it at all, so a browser monitor reaches whatever its worker\'s network reaches.',
         },
         {
           type: 'table',

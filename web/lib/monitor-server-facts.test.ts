@@ -118,7 +118,13 @@ test('serverFacts: a mail server shows its greeting, TLS and certificate from it
     [
       { key: 'banner', label: 'Greeting', value: 'Dovecot ready.' },
       { key: 'tls', label: 'TLS', value: 'TLS 1.3' },
-      { key: 'certificate', label: 'Certificate', value: `expires in 5 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: 'warning' },
+      {
+        key: 'certificate',
+        label: 'Certificate',
+        value: `expires in 5 days (${formatDate('2027-06-01T00:00:00Z')})`,
+        tone: 'warning',
+        href: '/certificates?monitor_id=m1',
+      },
     ]
   );
   // Cleartext: no TLS row; another type's envelope is not this monitor's.
@@ -150,6 +156,7 @@ test('serverFacts: the certificate row names an intermediate that expires first,
       label: 'Certificate',
       value: `intermediate CN=Example CA 2 expires in 9 days (${formatDate('2026-11-25T00:00:00Z')})`,
       tone: 'warning',
+      href: '/certificates?monitor_id=m1',
     },
   ]);
 
@@ -159,8 +166,32 @@ test('serverFacts: the certificate row names an intermediate that expires first,
     result('b', { http: { tls: { subject: 'CN=a.example', not_after: '2027-06-01T00:00:00Z', days_until_expiry: 200 } } }),
   ]);
   assert.deepEqual(http, [
-    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined },
+    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined, href: '/certificates?monitor_id=m1' },
   ]);
+});
+
+test('serverFacts: any type that records a certificate shows it, with its fingerprint', () => {
+  const tls = { subject: 'CN=db.example', not_after: '2027-06-01T00:00:00Z', days_until_expiry: 200, fingerprint_sha256: 'ab01' };
+  const certificate = {
+    key: 'certificate',
+    label: 'Certificate',
+    value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`,
+    tone: undefined,
+    href: '/certificates?monitor_id=m1',
+  };
+  const fingerprint = { key: 'fingerprint', label: 'SHA-256', value: 'AB:01' };
+  assert.deepEqual(serverFacts(monitor('postgres'), [result('a', { postgres: { product: 'PostgreSQL', tls } })]), [
+    { key: 'server', label: 'Version', value: 'PostgreSQL' },
+    certificate,
+    fingerprint,
+  ]);
+  assert.deepEqual(serverFacts(monitor('grpc'), [result('a', { grpc: {} }), result('b', { grpc: { tls } })]), [certificate, fingerprint]);
+  assert.deepEqual(serverFacts(monitor('mssql'), [result('a', { mssql: { tls } })]), [certificate, fingerprint]);
+  // Expired warns even without a tls_expiry window.
+  const expired = serverFacts(monitor('websocket'), [result('a', { websocket: { tls: { ...tls, days_until_expiry: -2 } } })]);
+  assert.equal(expired[0].tone, 'warning');
+  // SIP's certificate is lib/sip-metrics.ts'.
+  assert.deepEqual(serverFacts(monitor('sip'), [result('a', { sip: { tls } })]), []);
 });
 
 test('serverFacts: a ping reports loss, round trip and a shortened echo gap', () => {

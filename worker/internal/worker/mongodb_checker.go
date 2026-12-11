@@ -89,6 +89,16 @@ func (c *MongoDBChecker) Check(ctx context.Context, configRaw json.RawMessage, t
 		opts.TLSConfig.InsecureSkipVerify = true
 	}
 
+	// The driver never exposes its connections, so the server certificate is
+	// captured on the TLS config it clones per connection (tls_capture.go).
+	// A replica set opens one per member: the seed host's is the one kept.
+	var capture tlsCapture
+	capture.hook(opts.TLSConfig)
+	seedHost := config.Host
+	if len(opts.Hosts) > 0 {
+		seedHost = hostOnly(opts.Hosts[0])
+	}
+
 	opts.SetConnectTimeout(timeout)
 	opts.SetServerSelectionTimeout(timeout)
 	opts.SetTimeout(timeout)
@@ -117,6 +127,7 @@ func (c *MongoDBChecker) Check(ctx context.Context, configRaw json.RawMessage, t
 	// buildInfo (version) are cheap and need no special privileges; users
 	// restricted from them still get a working ping monitor.
 	metrics := &mongoMetrics{}
+	metrics.TLS = capture.info(seedHost)
 	var hello struct {
 		IsWritablePrimary bool   `bson:"isWritablePrimary"`
 		SetName           string `bson:"setName"`

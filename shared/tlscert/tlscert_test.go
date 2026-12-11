@@ -4,12 +4,15 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"math/big"
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -39,11 +42,62 @@ var pinFixtures = []struct {
 	{name: "top-level null", raw: `null`},
 	{name: "empty object", raw: `{}`},
 	{name: "tcp only", raw: `{"tcp":{"host":"mail.example.com","port":465,"use_tls":true,"tls":{"not_after":"2027-03-01T00:00:00Z","days_until_expiry":90,"chain_not_after":"2026-12-01T00:00:00Z","chain_min_days":20,"chain_expiring_subject":"CN=Test R3"}}}`, want: "tcp"},
+	{name: "unrelated envelope", raw: `{"dns":{"tls":{"days_until_expiry":3}}}`},
+	{name: "grpc only", raw: `{"grpc":{"use_tls":true,"tls":{"not_after":"2027-04-01T00:00:00Z","fingerprint_sha256":"aa"}}}`, want: "grpc"},
+	{name: "websocket only", raw: `{"websocket":{"tls_version":"TLS 1.3","tls":{"days_until_expiry":3}}}`, want: "websocket"},
+	{name: "postgres only", raw: `{"postgres":{"server_version":"16.4","tls":{"days_until_expiry":4}}}`, want: "postgres"},
+	{name: "mysql only", raw: `{"mysql":{"tls":{"days_until_expiry":5}}}`, want: "mysql"},
+	{name: "mongodb only", raw: `{"mongodb":{"role":"primary","tls":{"days_until_expiry":6}}}`, want: "mongodb"},
+	{name: "rabbitmq only", raw: `{"rabbitmq":{"product":"RabbitMQ","tls":{"days_until_expiry":7}}}`, want: "rabbitmq"},
 	{name: "smtp only", raw: `{"smtp":{"host":"mx.example.com","port":587,"security":"starttls","tls":{"not_after":"2027-04-01T00:00:00Z","days_until_expiry":120}}}`, want: "smtp"},
 	{name: "imap only", raw: `{"imap":{"host":"imap.example.com","port":993,"security":"tls","tls":{"not_after":"2027-05-01T00:00:00Z","days_until_expiry":150}}}`, want: "imap"},
 	{name: "pop3 only", raw: `{"pop3":{"host":"pop.example.com","port":995,"security":"tls","tls":{"not_after":"2027-06-01T00:00:00Z","days_until_expiry":180}}}`, want: "pop3"},
 	{name: "mail without tls", raw: `{"smtp":{"host":"mx.example.com","port":25,"security":"none"}}`},
-	{name: "unrelated envelope", raw: `{"websocket":{"tls":{"days_until_expiry":3}}}`},
+	{name: "mssql only", raw: `{"mssql":{"server_version":"Microsoft SQL Server 2022","tls":{"not_after":"2027-07-01T00:00:00Z","days_until_expiry":200}}}`, want: "mssql"},
+	{name: "redis is not a path", raw: `{"redis":{"tls":{"days_until_expiry":8}}}`},
+}
+
+// TestMetricsPathsPinned names every path in order. A new TLS-capable type
+// appends its path here and in MetricsPaths together; the inventory, the
+// alerter, the status page and AI evidence all follow it.
+func TestMetricsPathsPinned(t *testing.T) {
+	want := []string{"http.tls", "sip.tls", "tcp.tls", "grpc.tls", "websocket.tls", "postgres.tls", "mysql.tls",
+		"mongodb.tls", "rabbitmq.tls", "smtp.tls", "imap.tls", "pop3.tls", "mssql.tls"}
+	var got []string
+	for _, path := range MetricsPaths {
+		got = append(got, strings.Join(path, "."))
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("MetricsPaths = %v, want %v", got, want)
+	}
+}
+
+// The fingerprint is the hex SHA-256 of the leaf's DER, the value openssl
+// x509 -fingerprint -sha256 prints (without colons, lower case).
+func TestFromConnectionStateFingerprint(t *testing.T) {
+	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
+	cert := selfSignedCert(t, now.Add(-time.Hour), now.Add(10*24*time.Hour))
+	other := selfSignedCert(t, now.Add(-time.Hour), now.Add(10*24*time.Hour))
+
+	info := FromConnectionState(tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}, "", now)
+	sum := sha256.Sum256(cert.Raw)
+	if want := hex.EncodeToString(sum[:]); info.FingerprintSHA256 != want {
+		t.Fatalf("fingerprint_sha256 = %q, want %q", info.FingerprintSHA256, want)
+	}
+	if len(info.FingerprintSHA256) != 64 || strings.ToLower(info.FingerprintSHA256) != info.FingerprintSHA256 {
+		t.Fatalf("fingerprint_sha256 %q is not 64 lowercase hex characters", info.FingerprintSHA256)
+	}
+	// Same subject, serial and validity, another key: another identity.
+	if again := FromConnectionState(tls.ConnectionState{PeerCertificates: []*x509.Certificate{other}}, "", now); again.FingerprintSHA256 == info.FingerprintSHA256 {
+		t.Fatal("two different certificates share a fingerprint")
+	}
+	raw, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"fingerprint_sha256":"`+info.FingerprintSHA256+`"`) {
+		t.Fatalf("marshalled Info lacks fingerprint_sha256: %s", raw)
+	}
 }
 
 // expiryFixtures are certificate objects both Expiry readers must agree on
@@ -209,6 +263,26 @@ func TestExtractFixtures(t *testing.T) {
 				t.Fatalf("ExtractRaw = %s, want %s.tls = %s", got, tt.want, envelope["tls"])
 			}
 		})
+	}
+}
+
+// ExtractTop is Extract after one top-level parse: same answer on every
+// pin fixture.
+func TestExtractTopMatchesExtract(t *testing.T) {
+	for _, tt := range pinFixtures {
+		want := Extract(json.RawMessage(tt.raw))
+		got := ExtractTop(TopLevel(json.RawMessage(tt.raw)))
+		if (want == nil) != (got == nil) || (want != nil && !reflect.DeepEqual(*want, *got)) {
+			t.Errorf("%s: ExtractTop = %+v, Extract = %+v", tt.name, got, want)
+		}
+	}
+	for _, raw := range []string{"", "null", "[]", "{", `"x"`} {
+		if TopLevel(json.RawMessage(raw)) != nil || ExtractTop(TopLevel(json.RawMessage(raw))) != nil {
+			t.Errorf("TopLevel(%q) != nil", raw)
+		}
+	}
+	if got := Types(); len(got) != len(MetricsPaths) || got[0] != "http" || got[len(got)-1] != "mssql" {
+		t.Errorf("Types() = %v", got)
 	}
 }
 

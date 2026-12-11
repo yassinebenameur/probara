@@ -592,6 +592,39 @@ export const MONITORS_PAGE: DocPage = {
       ],
     },
     {
+      id: "inventory",
+      title: "Certificate and domain inventory",
+      intro:
+        "The **Certificates** page lists every TLS certificate and domain registration the workspace's monitors observe, soonest expiry first. It is built only from what checks already record: it never probes anything itself.",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Monitors", "What reaches the inventory"],
+          rows: [
+            ["HTTP (`https://`), SIP with `transport: tls`, TCP with `use_tls`, SMTP, IMAP and POP3 with `security: starttls` or `tls`", "The server's certificate, from every check. These are also the types whose `tls_min_days_valid` opens a `tls_expiry` alert"],
+            ["gRPC with TLS, WebSocket (`wss://`), PostgreSQL, MySQL, SQL Server, MongoDB and RabbitMQ over TLS", "The server's certificate, from every check that completed the TLS handshake. Inventory and display only: these types have no `tls_expiry` alert, and the API refuses `tls_min_days_valid` on them. A status page also shows its days left, as for the types above"],
+            ["Redis", "No certificate"],
+            ["Domain", "The registration (**Domains** tab)"],
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "A certificate is identified by the SHA-256 fingerprint of the server's own certificate (`fingerprint_sha256`, which every recorded TLS snapshot now carries). A result from a worker that predates fingerprints is identified by issuer and serial number instead, until a newer worker sees the same certificate and the entry takes its fingerprint. Rows appear as checks run, scheduled or **Run now**; **Test configuration** results are never stored, so they never appear. After an upgrade, certificates appear as each monitor next runs; each domain monitor's newest registration is filled in at once (migration 000126), since domain checks often run only daily.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "Expiry and days left are the chain's earliest, as the `tls_expiry` alert reads them, and a certificate reads as a warning inside the largest `tls_min_days_valid` among the monitors that see it (30 days when none sets one). A certificate is in use while it is the latest one seen by a location the monitor runs at now (its selected, enabled locations, else the default fleet), and only while that sighting is recent: within 24 hours, or three check intervals for a monitor that runs less often than every 8 hours. A monitor whose locations see different certificates, behind a CDN or during a rollout, lists each one as \"seen by N locations\". A location stops counting a certificate when it sees another, when one of its checks succeeds without TLS (TLS turned off, a plaintext fallback), when the monitor changes to a type that records no certificate, or when the monitor stops running there; a failed check leaves it as it was. The history keeps every certificate either way. When a monitor's certificate replaces another, the entry shows **changed** with the previous certificate's issuer and expiry, and the detail view lists the monitor's history. Changes are shown, never alerted. Each monitor keeps its 20 most recently seen certificates, those in use always; a sighting refreshes an entry's last-seen time at most every 5 minutes.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "The **Domains** tab shows each domain monitor's registration as its last lookup recorded it: registrar, expiry and days left (a warning inside the monitor's `min_days_valid`), and a **renewed** marker with the previous date once a later lookup finds a later expiry. An undetermined expiry reads **expiry unknown** with the reason. Inventory rows are deleted with their monitor and their workspace. The same data is available through the [inventory API](/docs/api/#inventory) and the MCP tools `list_certificate_inventory`, `get_monitor_certificate_history` and `list_domain_inventory`.",
+        },
+      ],
+    },
+    {
       id: "data-services",
       title: "Redis, PostgreSQL, MySQL, SQL Server, MongoDB, and RabbitMQ",
       intro:

@@ -364,6 +364,9 @@ func (v *GRPCConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid grpc config: %w", err)
 	}
+	if err := rejectTLSExpiryThreshold(configRaw, "gRPC"); err != nil {
+		return err
+	}
 
 	host := strings.TrimSpace(config.Host)
 	if host == "" {
@@ -426,6 +429,9 @@ func (v *WebSocketConfigValidator) ValidateConfig(configRaw json.RawMessage) err
 	var config sharedmodels.WebSocketMonitorConfig
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid websocket config: %w", err)
+	}
+	if err := rejectTLSExpiryThreshold(configRaw, "WebSocket"); err != nil {
+		return err
 	}
 
 	rawURL := strings.TrimSpace(config.URL)

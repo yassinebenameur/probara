@@ -56,11 +56,11 @@ func (c *MySQLChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 	cfg.ReadTimeout = timeout
 	cfg.WriteTimeout = timeout
 
+	// The driver never exposes its connection, so the server certificate is
+	// captured on the TLS config it negotiates with (tls_capture.go).
+	var capture tlsCapture
+	host := hostOnly(cfg.Addr)
 	if cfg.TLS != nil {
-		host, _, splitErr := net.SplitHostPort(cfg.Addr)
-		if splitErr != nil {
-			host = cfg.Addr
-		}
 		patched, err := applyDBTLSMaterial(cfg.TLS, config.DBTLSConfig, host)
 		if err != nil {
 			return dbErrorResult("config", err, nil)
@@ -68,7 +68,7 @@ func (c *MySQLChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 		if config.TLSSkipVerify != nil && *config.TLSSkipVerify {
 			patched.InsecureSkipVerify = true
 		}
-		cfg.TLS = patched
+		cfg.TLS = capture.hook(patched)
 	}
 
 	guard := newDialGuard(c.blockPrivateIPs, c.allowedCIDRs, timeout)
@@ -93,7 +93,7 @@ func (c *MySQLChecker) Check(ctx context.Context, configRaw json.RawMessage, tim
 
 	// Version is best-effort enrichment; a locked-down monitoring user still
 	// gets a working ping monitor.
-	metrics := &dbMetrics{}
+	metrics := &dbMetrics{TLS: capture.info(host)}
 	if err := db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&metrics.ServerVersion); err != nil {
 		metrics.ServerVersion = ""
 	}

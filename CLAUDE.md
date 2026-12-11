@@ -237,14 +237,35 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   stored value", offered only for optional secret fields.
 - **Certificate location in `metrics_data`**: `shared/tlscert` owns the
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
-  sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`, `smtp.tls`,
-  `imap.tls`, `pop3.tls`, `mssql.tls`). The alerter's `tls_expiry`
-  reads through `SQLExpr`, the status page and AI evidence through
-  `Extract`; `TestSQLExprMatchesExtract` pins the pair. A new TLS-capable
-  type adds its path there, never a hard-coded `#> '{x,tls}'`. The expiry
+  sits (`MetricsPaths`: `http`, `sip`, `tcp`, `grpc`, `websocket`,
+  `postgres`, `mysql`, `mongodb`, `rabbitmq`, `smtp`, `imap`, `pop3`,
+  `mssql` `.tls`; `TestMetricsPathsPinned`).
+  The alerter's `tls_expiry` reads through `SQLExpr` and alerts for any
+  monitor whose config carries `tls_min_days_valid`, so a type that records
+  a certificate but has no expiry alert must refuse the field in its API
+  validator (`rejectTLSExpiryThreshold`;
+  `TestTLSExpiryThresholdOnlyWhereSupported` walks `tlscert.Types()`). The
+  status page and AI evidence read through `Extract`, the inventory through
+  `ExtractTop`; `TestSQLExprMatchesExtract` pins the pair. A
+  new TLS-capable type adds its path there, never a hard-coded
+  `#> '{x,tls}'`; drivers that hide the connection record it through the
+  worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.
+- **Certificate and domain inventory** (`monitor_certificates`,
+  `monitor_domain_registrations`) is written only by the ingest, through
+  `shared/certinventory.Observe` (monitor results only, best effort: an
+  error is logged and counted, never fails the result); the API's
+  `/inventory/*` handlers only read it through the same package. Coverage
+  follows `tlscert.MetricsPaths` and `domainexpiry`, never a type list.
+  Identity is `fingerprint_sha256`, else `DerivedFingerprint` (issuer +
+  serial). "In use" is decided at read time (`liveCertificatesCTE`: fresh
+  within `InUseSinceSQL`, at a location in `AssignedLocationsSQL`), never by
+  the stored pointers alone. A migration that creates a table referencing
+  `monitors` stays DDL only (000125, `TestCertificateInventoryMigrationHasNoDML`):
+  DML in the same transaction deadlocks with the ingest; backfill in a
+  migration of its own (000126).
 - **Domain registration snapshot**: `shared/domainexpiry` owns the domain
   check's `metrics_data.domain` (`Info`, `MetricsPaths`, `SQLExpr`/
   `ExpiresAtSQL`/`UnknownReasonSQL`, `Extract`; its own

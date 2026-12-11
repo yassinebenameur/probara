@@ -149,6 +149,9 @@ func (v *PostgresConfigValidator) ValidateConfig(configRaw json.RawMessage) erro
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid postgres config: %w", err)
 	}
+	if err := rejectTLSExpiryThreshold(configRaw, "PostgreSQL"); err != nil {
+		return err
+	}
 
 	if config.ConnectionString != "" {
 		// pgx also accepts key=value DSNs; only URI forms are scheme-checked.
@@ -217,6 +220,9 @@ func (v *MongoDBConfigValidator) ValidateConfig(configRaw json.RawMessage) error
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mongodb config: %w", err)
 	}
+	if err := rejectTLSExpiryThreshold(configRaw, "MongoDB"); err != nil {
+		return err
+	}
 
 	if config.ConnectionString != "" {
 		if err := validateDBConnectionString(config.ConnectionString, "mongodb", "mongodb+srv"); err != nil {
@@ -269,6 +275,9 @@ func (v *MySQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	var config sharedmodels.MySQLMonitorConfig
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mysql config: %w", err)
+	}
+	if err := rejectTLSExpiryThreshold(configRaw, "MySQL"); err != nil {
+		return err
 	}
 
 	if config.ConnectionString != "" {
@@ -325,6 +334,9 @@ func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	var config sharedmodels.MSSQLMonitorConfig
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mssql config: %w", err)
+	}
+	if err := rejectTLSExpiryThreshold(configRaw, "SQL Server"); err != nil {
+		return err
 	}
 
 	// A stored connection string arrives as "***" or as its ciphertext
@@ -406,6 +418,9 @@ func (v *RabbitMQConfigValidator) ValidateConfig(configRaw json.RawMessage) erro
 	var config sharedmodels.RabbitMQMonitorConfig
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid rabbitmq config: %w", err)
+	}
+	if err := rejectTLSExpiryThreshold(configRaw, "RabbitMQ"); err != nil {
+		return err
 	}
 
 	if config.ConnectionString != "" {

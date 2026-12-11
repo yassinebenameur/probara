@@ -10,6 +10,8 @@ export interface DBMetrics {
   connected_clients?: number;
   used_memory_bytes?: number;
   latency_warn_ms?: number;
+  /** The server's certificate when the connection used TLS (not Redis). */
+  tls?: TLSCertInfo;
 }
 
 export interface MongoDBReplicationMember {
@@ -129,6 +131,7 @@ export interface GRPCMetrics {
   service?: string;
   use_tls?: boolean;
   serving_status?: string;
+  tls?: TLSCertInfo;
 }
 
 // metrics_data.smtp / .imap / .pop3 of a mail server check
@@ -229,6 +232,8 @@ export interface WebSocketMetrics {
   subprotocol?: string;
   tls_version?: string;
   latency_warn_ms?: number;
+  /** wss:// only. */
+  tls?: TLSCertInfo;
 }
 
 // SIP metrics (worker sip_metrics.go). Written on success, failure and error
@@ -464,8 +469,10 @@ export interface HTTPTimingInfo {
   total_ms?: number;
 }
 
-// A check's certificate snapshot (Go shared/tlscert Info), at <type>.tls for
-// every type listed in tlscert.MetricsPaths.
+// A check's certificate snapshot (Go shared/tlscert Info) at
+// metrics_data.<type>.tls; tlscert.MetricsPaths lists the types that record
+// one (HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, WSS, PostgreSQL, MySQL,
+// MongoDB, RabbitMQ, SMTP, IMAP, POP3, SQL Server).
 export interface TLSCertInfo {
   version?: string;
   cipher_suite?: string;
@@ -485,6 +492,8 @@ export interface TLSCertInfo {
   chain_min_days?: number;
   /** Subject of the certificate chain_not_after belongs to. */
   chain_expiring_subject?: string;
+  /** Hex SHA-256 of the leaf (DER); absent from workers that predate it. */
+  fingerprint_sha256?: string;
 }
 
 export interface SyntheticAPIMetricsEnvelope {
