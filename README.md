@@ -189,7 +189,7 @@ Checked against each project's public repository, docs and pricing pages on
 - **Global reach out of the box.** The SaaS tools check from public regions
   with nothing to deploy. Probara checks only from where you run a worker.
 - **Footprint and breadth.** Uptime Kuma is a single Node.js process. It
-  covers more protocols (SQL Server, Oracle, MQTT, Kafka, SNMP, SMTP, NTP and
+  covers more protocols (SQL Server, Oracle, MQTT, Kafka, SNMP, SMTP and
   others) and links to 90+ notification services, where Probara has 9
   channels. Gatus is one binary configured in YAML. A default Probara Helm
   install requests about 2 CPU and 3.4 Gi with local AI, or about 1 CPU and

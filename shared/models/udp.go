@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"regexp/syntax"
 	"strings"
+	"unicode/utf8"
 )
 
 // UDP monitor bounds. The API validator and the worker both apply them
@@ -36,8 +38,10 @@ type UDPMonitorConfig struct {
 	SendHex string `json:"send_hex,omitempty"`
 	// Expect must occur in the reply, escapes decoded as for send.
 	Expect string `json:"expect,omitempty"`
-	// ExpectRegex must match the reply (Go RE2 syntax, applied to the raw
-	// bytes). With both expect and expect_regex set, both must hold.
+	// ExpectRegex must match the reply (Go RE2 syntax) read one byte per
+	// character (Latin1View), so \xHH in the pattern means the byte 0xHH.
+	// The pattern must be ASCII: a non-ASCII byte is written \xHH. With
+	// both expect and expect_regex set, both must hold.
 	ExpectRegex string `json:"expect_regex,omitempty"`
 	// ReadLimitBytes is how much of the reply is matched and kept;
 	// absent means UDPDefaultReadLimitBytes.
@@ -116,14 +120,71 @@ func (c UDPMonitorConfig) Validate() error {
 		return err
 	}
 	if c.ExpectRegex != "" {
-		if _, err := regexp.Compile(c.ExpectRegex); err != nil {
-			return fmt.Errorf("expect_regex is not a valid regular expression: %v", err)
+		if _, err := CompileUDPExpectRegex(c.ExpectRegex); err != nil {
+			return err
 		}
 	}
 	if c.ReadLimitBytes != nil && (*c.ReadLimitBytes < 1 || *c.ReadLimitBytes > UDPMaxReadLimitBytes) {
 		return fmt.Errorf("read_limit_bytes must be between 1 and %d", UDPMaxReadLimitBytes)
 	}
 	return nil
+}
+
+// CompileUDPExpectRegex compiles expect_regex for matching against
+// Latin1View of a reply, where every byte is one character U+0000-U+00FF.
+// Under that convention \xHH is the byte 0xHH, and a character above \xff
+// could never match, so the pattern must be ASCII (non-ASCII bytes written
+// \xHH) and may not name a character above \xff. The API validator and the
+// worker both compile through it.
+func CompileUDPExpectRegex(pattern string) (*regexp.Regexp, error) {
+	for _, r := range pattern {
+		if r >= utf8.RuneSelf {
+			return nil, fmt.Errorf("expect_regex must be ASCII: write the byte of a non-ASCII character as \\xHH (é in UTF-8 is \\xc3\\xa9)")
+		}
+	}
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return nil, fmt.Errorf("expect_regex is not a valid regular expression: %v", err)
+	}
+	if above := runeAboveByte(parsed); above >= 0 {
+		return nil, fmt.Errorf("expect_regex matches bytes: \\x{%x} is above \\xff and can never match", above)
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("expect_regex is not a valid regular expression: %v", err)
+	}
+	return re, nil
+}
+
+// runeAboveByte returns the first literal character above U+00FF in re, or
+// -1. Character classes are left alone: a class reaching past \xff still
+// matches its bytes.
+func runeAboveByte(re *syntax.Regexp) rune {
+	if re.Op == syntax.OpLiteral {
+		for _, r := range re.Rune {
+			if r > 0xff {
+				return r
+			}
+		}
+	}
+	for _, sub := range re.Sub {
+		if r := runeAboveByte(sub); r >= 0 {
+			return r
+		}
+	}
+	return -1
+}
+
+// Latin1View is b as a string of one character per byte (byte 0xHH is
+// U+00HH), the text expect_regex is matched against: Go's regexp reads its
+// input as UTF-8, so on the raw bytes every byte of 0x80 and above that is not
+// valid UTF-8 would read as U+FFFD and \xff could never match it.
+func Latin1View(b []byte) string {
+	runes := make([]rune, len(b))
+	for i, c := range b {
+		runes[i] = rune(c)
+	}
+	return string(runes)
 }
 
 // DecodeEscapes turns the text form of a payload into bytes: \\ \n \r \t

@@ -141,9 +141,14 @@ export interface NTPMetricsEnvelope {
 }
 
 export interface NTPMetrics {
-  /** Server clock minus the worker's, in ms (negative: behind). */
-  offset_ms: number;
-  delay_ms: number;
+  /**
+   * Server clock minus the worker's, in ms (negative: behind). Absent when
+   * the reply was refused before its timestamps were read (kiss-of-death,
+   * unsynchronised).
+   */
+  offset_ms?: number;
+  /** Round trip minus the server's processing time; absent with offset_ms. */
+  delay_ms?: number;
   stratum: number;
   reference_id: string;
   leap: number;

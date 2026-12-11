@@ -46,9 +46,10 @@ var ntpKissMeanings = map[string]string{
 // the server's reply judged on its own report (kiss-of-death, leap
 // indicator, stratum) and on its clock offset from the worker's. The socket
 // is dialled through dialGuard, so the server is vetted by the worker's SSRF
-// policy. A reply counts only when it is in server mode and echoes the
-// request's transmit timestamp as its origin timestamp, whose low bits are
-// random, so a blind spoofer cannot forge one.
+// policy. The request's transmit timestamp is 64 random bits, not the
+// worker's clock (which is kept locally as T1, and not disclosed): a reply
+// counts only when it is in server mode and echoes that nonce as its origin
+// timestamp, so a blind spoofer cannot forge one.
 type NTPChecker struct {
 	blockPrivateIPs bool
 	allowedCIDRs    []*net.IPNet
@@ -66,12 +67,14 @@ type ntpMetricsEnvelope struct {
 // ntpMetrics is metrics_data.ntp, recorded once a valid reply arrived.
 type ntpMetrics struct {
 	// OffsetMs is how far the server's clock is ahead of the worker's
-	// (negative: behind), ((T2-T1)+(T3-T4))/2.
-	OffsetMs float64 `json:"offset_ms"`
+	// (negative: behind), ((T2-T1)+(T3-T4))/2. Absent when the reply was
+	// refused before its timestamps were read (kiss-of-death,
+	// unsynchronised), never a false zero.
+	OffsetMs *float64 `json:"offset_ms,omitempty"`
 	// DelayMs is the network round trip without the server's own
-	// processing time, (T4-T1)-(T3-T2).
-	DelayMs float64 `json:"delay_ms"`
-	Stratum int     `json:"stratum"`
+	// processing time, (T4-T1)-(T3-T2). Absent with OffsetMs.
+	DelayMs *float64 `json:"delay_ms,omitempty"`
+	Stratum int      `json:"stratum"`
 	// ReferenceID is the server's reference: a four-letter source or kiss
 	// code at stratum 0 and 1, an IPv4 address (or IPv6 hash) above.
 	ReferenceID string `json:"reference_id"`
@@ -119,23 +122,27 @@ func (c *NTPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 	address := net.JoinHostPort(strings.TrimSpace(config.Host), strconv.Itoa(config.EffectivePort()))
 	conn, err := newDialGuard(c.blockPrivateIPs, c.allowedCIDRs, timeout).DialContext(checkCtx, "udp", address)
 	if err != nil {
+		if ctx.Err() != nil {
+			return udpInterrupted(ctx, nil)
+		}
 		return udpDialFailure(err)
 	}
 	defer conn.Close()
-	if deadline, ok := checkCtx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
+	defer udpArm(ctx, checkCtx, conn)()
 
-	// The transmit timestamp is the request's nonce: the worker's clock
-	// (T1) with its low 16 fraction bits (under 16 µs) random.
+	// The transmit timestamp is a random nonce (RFC 9109's data
+	// minimisation does the same); T1 stays local.
 	req := make([]byte, ntpPacketLen)
 	req[0] = ntpVersion<<3 | ntpModeClient
-	t1 := time.Now()
-	nonce := toNTPTime(t1)&^0xffff | uint64(rand.Uint32()&0xffff)
+	nonce := rand.Uint64()
 	binary.BigEndian.PutUint64(req[40:], nonce)
 
+	t1 := time.Now()
 	if _, err := conn.Write(req); err != nil {
 		latencyMs := time.Since(t1).Milliseconds()
+		if ctx.Err() != nil {
+			return udpInterrupted(ctx, &latencyMs)
+		}
 		errMsg := fmt.Sprintf("no reply: %v", err)
 		return CheckResult{Status: "failure", ErrorMessage: &errMsg, LatencyMs: &latencyMs}
 	}
@@ -147,6 +154,9 @@ func (c *NTPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 		rtt := time.Since(t1)
 		latencyMs := rtt.Milliseconds()
 		if err != nil {
+			if ctx.Err() != nil {
+				return udpInterrupted(ctx, &latencyMs)
+			}
 			errMsg := ntpNoReplyMessage(err, timeoutSeconds, ignored)
 			return CheckResult{Status: "failure", ErrorMessage: &errMsg, LatencyMs: &latencyMs}
 		}
@@ -163,7 +173,7 @@ func (c *NTPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 		}
 		// T4 on the same clock as T1, advanced by the monotonic round trip
 		// so a wall-clock step during the exchange does not skew it.
-		return c.judge(config, reply, nonce, toNTPTime(t1.Add(rtt)), latencyMs)
+		return c.judge(config, reply, toNTPTime(t1), toNTPTime(t1.Add(rtt)), latencyMs)
 	}
 }
 
@@ -207,14 +217,14 @@ func (c *NTPChecker) judge(config models.NTPMonitorConfig, reply ntpReply, t1, t
 	if delay < 0 {
 		delay = 0
 	}
-	metrics.OffsetMs = ntpFixedToMs(offset)
-	metrics.DelayMs = ntpFixedToMs(delay)
+	offsetMs, delayMs := ntpFixedToMs(offset), ntpFixedToMs(delay)
+	metrics.OffsetMs, metrics.DelayMs = &offsetMs, &delayMs
 
 	if config.MaxStratum != nil && reply.stratum > *config.MaxStratum {
 		return fail(fmt.Sprintf("stratum: %d > %d", reply.stratum, *config.MaxStratum))
 	}
-	if config.MaxOffsetMs != nil && math.Abs(metrics.OffsetMs) > float64(*config.MaxOffsetMs) {
-		return fail(fmt.Sprintf("offset: %+.1fms exceeds %dms", metrics.OffsetMs, *config.MaxOffsetMs))
+	if config.MaxOffsetMs != nil && math.Abs(offsetMs) > float64(*config.MaxOffsetMs) {
+		return fail(fmt.Sprintf("offset: %+.1fms exceeds %dms", offsetMs, *config.MaxOffsetMs))
 	}
 	metricsJSON, _ := json.Marshal(ntpMetricsEnvelope{NTP: &metrics})
 	return CheckResult{Status: "success", LatencyMs: &latencyMs, MetricsData: metricsJSON}

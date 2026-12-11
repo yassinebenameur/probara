@@ -117,6 +117,11 @@ export function validateUdpForm(form: UdpFormState): Record<string, string> {
     const decoded = decodedEscapeLength(form.expect);
     if ('error' in decoded) errors.expect = decoded.error;
   }
+  // The pattern reads the reply one character per byte (shared/models
+  // CompileUDPExpectRegex), so it must be ASCII, other bytes written \xHH.
+  if (/[^\x00-\x7f]/.test(form.expect_regex)) {
+    errors.expect_regex = 'Write non-ASCII bytes as \\xHH: the pattern matches bytes, not text';
+  }
   if (!Number.isInteger(form.read_limit_bytes) || form.read_limit_bytes < 1 || form.read_limit_bytes > UDP_MAX_READ_LIMIT_BYTES) {
     errors.read_limit_bytes = `Enter a whole number of bytes between 1 and ${UDP_MAX_READ_LIMIT_BYTES}`;
   }

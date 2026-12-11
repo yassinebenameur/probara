@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // startUDPServer listens on loopback and answers every datagram with
@@ -196,5 +197,46 @@ func TestUDPChecker_InvalidConfigIsError(t *testing.T) {
 	res, _ := runUDPCheck(t, NewUDPChecker(false, nil), map[string]any{"host": "a.example", "port": 1, "send": "x"}, 1)
 	if res.Status != "error" || !strings.Contains(derefErr(res.ErrorMessage), "expect") {
 		t.Fatalf("result = %q %q", res.Status, derefErr(res.ErrorMessage))
+	}
+}
+
+// expect_regex reads the reply one byte per character, so \xHH in a
+// pattern is that byte, also for bytes above 0x7f that are not UTF-8.
+func TestUDPChecker_RegexMatchesHighBytes(t *testing.T) {
+	host, port := startUDPServer(t, func([]byte) []byte { return []byte{0xff, 0xff, 0xff, 0xff, 'I', 0x11, 0xc3, 0xa9} })
+	checker := NewUDPChecker(false, nil)
+	for pattern, want := range map[string]string{
+		`^\xff\xff\xff\xffI`: "success",
+		`^\xff{4}I\x11`:      "success",
+		`\xc3\xa9$`:          "success", // UTF-8 text written as its bytes
+		`[\x80-\xff]{4}`:     "success",
+		`^\xff\xfe`:          "failure",
+		`^\xfe`:              "failure",
+		`\xe9`:               "failure", // é is two bytes in the reply, not 0xe9
+	} {
+		res, m := runUDPCheck(t, checker, map[string]any{"host": host, "port": port, "send": "x", "expect_regex": pattern}, 2)
+		if res.Status != want {
+			t.Errorf("/%s/: status %q (%s), want %s", pattern, res.Status, derefErr(res.ErrorMessage), want)
+		}
+		if m == nil || m.Matched != (want == "success") {
+			t.Errorf("/%s/: metrics %+v", pattern, m)
+		}
+	}
+}
+
+// A worker shutdown (the parent context cancelled) unblocks the read at
+// once and reports an interrupted error, never a "no reply" failure.
+func TestUDPChecker_CancelledIsInterrupted(t *testing.T) {
+	host, port := startUDPServer(t, func([]byte) []byte { return nil })
+	raw, _ := json.Marshal(map[string]any{"host": host, "port": port, "send": "x", "expect": "y"})
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	start := time.Now()
+	res := NewUDPChecker(false, nil).Check(ctx, raw, 10)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("check took %v after cancellation, want it unblocked at once", elapsed)
+	}
+	if res.Status != "error" || !res.Interrupted || !strings.HasPrefix(derefErr(res.ErrorMessage), "check cancelled") {
+		t.Fatalf("result = %q %q interrupted=%v", res.Status, derefErr(res.ErrorMessage), res.Interrupted)
 	}
 }

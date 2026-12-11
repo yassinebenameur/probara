@@ -220,7 +220,7 @@ export default function UdpForm({ monitor, initialData, onSubmit, onCancel, load
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <FieldHint>Go regular expression on the raw bytes</FieldHint>
+                <FieldHint>Go regular expression over the reply&apos;s bytes; \xHH is one byte</FieldHint>
               </>
             )}
           </FormField>

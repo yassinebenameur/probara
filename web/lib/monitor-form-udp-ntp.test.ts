@@ -136,6 +136,9 @@ test('udp: client-side checks mirror the API', () => {
   assert.ok(errors({ expect: '', expect_regex: '' }).expect);
   assert.deepEqual(errors({ expect: '', expect_regex: '.' }), {});
   assert.ok(errors({ expect: '\\z' }).expect);
+  // The pattern matches bytes: non-ASCII is written \\xHH.
+  assert.ok(errors({ expect_regex: 'é' }).expect_regex);
+  assert.equal(errors({ expect_regex: '^\\xff{4}I' }).expect_regex, undefined);
   assert.ok(errors({ read_limit_bytes: 0 }).read_limit_bytes);
   assert.ok(errors({ read_limit_bytes: 4097 }).read_limit_bytes);
   assert.ok(errors({ interval_seconds: 30, timeout_seconds: 30 }).timeout_seconds);
@@ -239,6 +242,15 @@ test('udp and ntp: server panel facts', () => {
     { key: 'offset', label: 'Clock offset', value: '-152 ms', tone: 'warning' },
     { key: 'delay', label: 'Round trip', value: '3.2 ms' },
     { key: 'stratum', label: 'Stratum', value: '3 · 192.0.2.1', tone: 'warning' },
+  ]);
+});
+
+test('ntp: a refused reply shows no offset or delay, not a false zero', () => {
+  const ntp = storedMonitor('ntp', { host: 'time.example.com', max_offset_ms: 100 }) as Monitor;
+  assert.deepEqual(serverFacts(ntp, [result({ ntp: { stratum: 0, reference_id: 'RATE', leap: 0, version: 4 } })]), [
+    { key: 'offset', label: 'Clock offset', value: '—', tone: undefined },
+    { key: 'delay', label: 'Round trip', value: '—' },
+    { key: 'stratum', label: 'Stratum', value: 'kiss-of-death (RATE)', tone: 'warning' },
   ]);
 });
 

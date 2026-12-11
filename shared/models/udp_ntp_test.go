@@ -128,3 +128,40 @@ func TestNTPMonitorConfigValidate(t *testing.T) {
 		t.Fatalf("default port = %d", got)
 	}
 }
+
+// expect_regex is matched against Latin1View, one character per byte, so
+// \xHH means the byte 0xHH; the API refuses patterns that could never match
+// under that reading.
+func TestUDPExpectRegexMatchesBytes(t *testing.T) {
+	reply := Latin1View([]byte{0xff, 0xff, 0xff, 0xff, 'I', 0xc3, 0xa9})
+	for pattern, want := range map[string]bool{
+		`^\xff\xff\xff\xffI`: true,
+		`^\xff{4}I`:          true,
+		`\xc3\xa9$`:          true,
+		`^\xff\xfe`:          false,
+		`\xe9`:               false,
+	} {
+		re, err := CompileUDPExpectRegex(pattern)
+		if err != nil {
+			t.Fatalf("%s: %v", pattern, err)
+		}
+		if got := re.MatchString(reply); got != want {
+			t.Errorf("/%s/ matched %v, want %v", pattern, got, want)
+		}
+	}
+	for pattern, want := range map[string]string{
+		`é`:        "expect_regex must be ASCII",
+		`\x{263a}`: "above \\xff and can never match",
+		`(`:        "expect_regex is not a valid regular expression",
+	} {
+		if _, err := CompileUDPExpectRegex(pattern); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", pattern, err, want)
+		}
+	}
+	if err := (UDPMonitorConfig{Host: "a.example", Port: 1, Send: "x", ExpectRegex: "é"}).Validate(); err == nil {
+		t.Error("Validate accepted a non-ASCII expect_regex")
+	}
+	if got := Latin1View([]byte{0x41, 0x80, 0xff}); got != "A\u0080ÿ" {
+		t.Errorf("Latin1View = %q", got)
+	}
+}

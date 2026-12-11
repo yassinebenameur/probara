@@ -1,7 +1,7 @@
 {
   "schema": "better_stack_export",
   "warnings": [
-    "4 Better Stack record(s) could not be imported: an SMTP server check would degrade to a bare TCP connect; a Playwright scenario cannot be translated - recreate it as a synthetic_browser monitor with steps; UDP checks are not implemented; none of the group's monitors could be imported, so the group would have been empty",
+    "4 Better Stack record(s) could not be imported: an SMTP server check would degrade to a bare TCP connect; a Playwright scenario cannot be translated - recreate it as a synthetic_browser monitor with steps; a Better Stack UDP check is not translated - recreate it as a udp monitor with its payload and expected reply; none of the group's monitors could be imported, so the group would have been empty",
     "1 monitor(s) were renamed to keep names unique",
     "Better Stack regions were not migrated: Probara checks run from your own workers - assign locations after import",
     "Better Stack notification settings, escalation policies and on-call routing were not migrated - attach Probara alert channels after import",
@@ -380,7 +380,7 @@
     {
       "name": "StatsD UDP",
       "source_type": "udp",
-      "reason": "UDP checks are not implemented"
+      "reason": "a Better Stack UDP check is not translated - recreate it as a udp monitor with its payload and expected reply"
     },
     {
       "name": "Retired",

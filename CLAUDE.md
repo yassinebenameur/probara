@@ -1817,12 +1817,18 @@ or imported groups come back empty. Any other path that creates groups through
   resolving; the API's `ValidatePingSchedule` uses the same function.
 - **UDP and NTP** (`udp_checker.go`, `ntp_checker.go`) dial a connected UDP
   socket through `dialGuard`, send one datagram and never retransmit (a
-  datagram can act on the target). NTP accepts only a server-mode reply that
-  echoes the request's randomised transmit timestamp and keeps reading past
-  anything else; that echo check is the anti-spoof, keep it. Payload escapes
-  are `models.DecodeEscapes`/`EscapeBytes` (`shared/models/udp.go`), mirrored
-  for form checks by `decodedEscapeLength` (`web/lib/monitor-form/udp.ts`);
-  change them together.
+  datagram can act on the target); `udpArm` unblocks the read when the
+  worker shuts down, which reports an `Interrupted` error. NTP sends 64
+  random bits as its transmit timestamp (T1 stays local) and accepts only a
+  server-mode reply echoing them, reading past anything else; that echo check
+  is the anti-spoof, keep it. Payload escapes are
+  `models.DecodeEscapes`/`EscapeBytes` (`shared/models/udp.go`), mirrored for
+  form checks by `decodedEscapeLength` (`web/lib/monitor-form/udp.ts`);
+  `expect_regex` compiles through `CompileUDPExpectRegex` and matches
+  `Latin1View` of the reply (one character per byte, ASCII-only pattern),
+  mirrored by `validateUdpForm`; change each pair together. A UDP
+  `POST /monitors/test` needs write access (`handlers/monitors/checks.go`,
+  beside the domain gate).
 - **Failed HTTP response capture** (`http_failure_capture.go`) is always on
   for non-success results with a response: redact the whole read body
   (`secretRedactor` + `redactCredentialFields`), then cut by encoded size;

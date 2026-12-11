@@ -40,7 +40,7 @@ const (
 // gatusSkipSchemes explains, per URL scheme, why there is nothing faithful
 // to import.
 var gatusSkipSchemes = map[string]string{
-	"udp":      "UDP checks are not implemented",
+	"udp":      "a Gatus UDP endpoint cannot be translated faithfully (its conditions give no expected reply Probara can check) - recreate it as a udp monitor with a payload and an expected reply",
 	"sctp":     "SCTP checks are not implemented",
 	"starttls": "a STARTTLS check would degrade to a bare TCP connect",
 	"ssh":      "SSH checks are not implemented",

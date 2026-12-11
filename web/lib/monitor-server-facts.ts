@@ -179,7 +179,7 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
 
 /** An NTP server's last answer: offset, delay and where its time comes from. */
 function ntpFacts(ntp: NonNullable<NTPMetricsEnvelope['ntp']>, cfg?: NTPMonitorConfig): ServerFact[] {
-  const offsetFails = cfg?.max_offset_ms !== undefined && Math.abs(ntp.offset_ms) > cfg.max_offset_ms;
+  const offsetFails = cfg?.max_offset_ms !== undefined && ntp.offset_ms !== undefined && Math.abs(ntp.offset_ms) > cfg.max_offset_ms;
   const stratumFails = ntp.stratum === 0 || ntp.stratum >= 16 || (cfg?.max_stratum !== undefined && ntp.stratum > cfg.max_stratum);
   const rows: ServerFact[] = [
     { key: 'offset', label: 'Clock offset', value: formatClockOffset(ntp.offset_ms), tone: offsetFails ? 'warning' : undefined },

@@ -75,7 +75,7 @@ func (c *UDPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 	expect, _ := config.ExpectBytes()
 	var expectRe *regexp.Regexp
 	if config.ExpectRegex != "" {
-		expectRe = regexp.MustCompile(config.ExpectRegex)
+		expectRe, _ = models.CompileUDPExpectRegex(config.ExpectRegex)
 	}
 	limit := config.EffectiveReadLimit()
 
@@ -86,12 +86,19 @@ func (c *UDPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 	address := net.JoinHostPort(strings.TrimSpace(config.Host), strconv.Itoa(config.Port))
 	conn, err := newDialGuard(c.blockPrivateIPs, c.allowedCIDRs, timeout).DialContext(checkCtx, "udp", address)
 	if err != nil {
+		if ctx.Err() != nil {
+			return udpInterrupted(ctx, nil)
+		}
 		return udpDialFailure(err)
 	}
 	defer conn.Close()
+	defer udpArm(ctx, checkCtx, conn)()
 
-	reply, latencyMs, err := udpExchange(checkCtx, conn, payload, udpMaxDatagram)
+	reply, latencyMs, err := udpExchange(conn, payload, udpMaxDatagram)
 	if err != nil {
+		if ctx.Err() != nil {
+			return udpInterrupted(ctx, &latencyMs)
+		}
 		errMsg := udpNoReplyMessage(err, timeoutSeconds)
 		metricsJSON, _ := json.Marshal(udpMetricsEnvelope{UDP: &udpMetrics{}})
 		return CheckResult{Status: "failure", ErrorMessage: &errMsg, LatencyMs: &latencyMs, MetricsData: metricsJSON}
@@ -108,7 +115,7 @@ func (c *UDPChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 		// The operator's own text, as typed (escapes and all).
 		mismatch = append(mismatch, fmt.Sprintf(`no "%s"`, config.Expect))
 	}
-	if expectRe != nil && !expectRe.Match(matched) {
+	if expectRe != nil && !expectRe.MatchString(models.Latin1View(matched)) {
 		mismatch = append(mismatch, fmt.Sprintf("no match for /%s/", config.ExpectRegex))
 	}
 	metrics.Matched = len(mismatch) == 0
@@ -136,13 +143,30 @@ func udpDialFailure(err error) CheckResult {
 	return CheckResult{Status: "failure", ErrorMessage: &errMsg}
 }
 
-// udpExchange writes payload on a connected UDP socket and reads the first
-// reply, up to bufSize bytes, before ctx's deadline. latencyMs is the round
-// trip, or the time waited when no reply came.
-func udpExchange(ctx context.Context, conn net.Conn, payload []byte, bufSize int) (reply []byte, latencyMs int64, err error) {
-	if deadline, ok := ctx.Deadline(); ok {
+// udpArm bounds conn's reads by checkCtx's deadline and makes a cancelled
+// parent ctx (the worker shutting down) unblock a pending read at once,
+// instead of holding the shutdown for the whole timeout. Call the returned
+// stop when done.
+func udpArm(ctx, checkCtx context.Context, conn net.Conn) (stop func()) {
+	if deadline, ok := checkCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
+	unregister := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	return func() { unregister() }
+}
+
+// udpInterrupted is the result of a check the worker's own shutdown cut
+// short: it says nothing about the target, so it is an error marked
+// Interrupted, never a "no reply" failure.
+func udpInterrupted(ctx context.Context, latencyMs *int64) CheckResult {
+	errMsg := fmt.Sprintf("check cancelled: %v", ctx.Err())
+	return CheckResult{Status: "error", ErrorMessage: &errMsg, LatencyMs: latencyMs, Interrupted: true}
+}
+
+// udpExchange writes payload on a connected UDP socket (armed by udpArm)
+// and reads the first reply, up to bufSize bytes. latencyMs is the round
+// trip, or the time waited when no reply came.
+func udpExchange(conn net.Conn, payload []byte, bufSize int) (reply []byte, latencyMs int64, err error) {
 	start := time.Now()
 	if _, err := conn.Write(payload); err != nil {
 		return nil, time.Since(start).Milliseconds(), err

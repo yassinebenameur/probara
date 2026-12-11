@@ -103,8 +103,11 @@ func TestNTPChecker_GoodReply(t *testing.T) {
 	if m == nil {
 		t.Fatal("no metrics_data.ntp")
 	}
-	if math.Abs(m.OffsetMs) > 50 || m.DelayMs < 0 || m.DelayMs > 1000 {
-		t.Fatalf("offset %v ms, delay %v ms: want about zero on loopback", m.OffsetMs, m.DelayMs)
+	if m.OffsetMs == nil || m.DelayMs == nil {
+		t.Fatalf("metrics = %+v, want offset and delay", m)
+	}
+	if math.Abs(*m.OffsetMs) > 50 || *m.DelayMs < 0 || *m.DelayMs > 1000 {
+		t.Fatalf("offset %v ms, delay %v ms: want about zero on loopback", *m.OffsetMs, *m.DelayMs)
 	}
 	if m.Stratum != 2 || m.ReferenceID != "192.0.2.1" || m.Leap != 0 || m.Version != 4 {
 		t.Fatalf("metrics = %+v", m)
@@ -122,6 +125,16 @@ func TestNTPChecker_KissOfDeath(t *testing.T) {
 	if m == nil || m.Stratum != 0 || m.ReferenceID != "RATE" {
 		t.Fatalf("metrics = %+v", m)
 	}
+	// Refused before its timestamps were read: no offset or delay, rather
+	// than a false zero.
+	var raw map[string]map[string]any
+	_ = json.Unmarshal(res.MetricsData, &raw)
+	if _, ok := raw["ntp"]["offset_ms"]; ok {
+		t.Fatalf("kiss-of-death recorded an offset: %s", res.MetricsData)
+	}
+	if _, ok := raw["ntp"]["delay_ms"]; ok {
+		t.Fatalf("kiss-of-death recorded a delay: %s", res.MetricsData)
+	}
 }
 
 func TestNTPChecker_Unsynchronised(t *testing.T) {
@@ -132,8 +145,8 @@ func TestNTPChecker_Unsynchronised(t *testing.T) {
 	if res.Status != "failure" || derefErr(res.ErrorMessage) != "unsynchronised: leap indicator 3 (alarm)" {
 		t.Fatalf("result = %q %q", res.Status, derefErr(res.ErrorMessage))
 	}
-	if m == nil || m.Leap != 3 {
-		t.Fatalf("metrics = %+v", m)
+	if m == nil || m.Leap != 3 || m.OffsetMs != nil || m.DelayMs != nil {
+		t.Fatalf("metrics = %+v, want leap 3 and no offset or delay", m)
 	}
 
 	srv = goodNTPServer()
@@ -168,7 +181,7 @@ func TestNTPChecker_OffsetTooLarge(t *testing.T) {
 			t.Fatalf("skew %v: result = %q %q", skew, res.Status, derefErr(res.ErrorMessage))
 		}
 		want := float64(skew.Milliseconds())
-		if m == nil || math.Abs(m.OffsetMs-want) > 50 {
+		if m == nil || m.OffsetMs == nil || math.Abs(*m.OffsetMs-want) > 50 {
 			t.Fatalf("skew %v: metrics = %+v, want offset about %v", skew, m, want)
 		}
 	}
@@ -232,17 +245,27 @@ func TestNTPChecker_SSRFBlockedIsError(t *testing.T) {
 }
 
 func TestNTPChecker_RequestShape(t *testing.T) {
-	got := make(chan []byte, 1)
-	host, port := startUDPServer(t, func(req []byte) []byte { got <- req; return nil })
-	runNTPCheck(t, NewNTPChecker(false, nil), map[string]any{"host": host, "port": port}, 1)
-	req := <-got
-	if len(req) != ntpPacketLen || req[0] != 0x23 {
-		t.Fatalf("request = %d bytes, first byte %#x; want 48 bytes, LI 0, VN 4, mode 3 (0x23)", len(req), req[0])
+	got := make(chan []byte, 2)
+	srv := goodNTPServer()
+	host, port := startUDPServer(t, func(req []byte) []byte { got <- req; return srv.reply(req) })
+	checker := NewNTPChecker(false, nil)
+	for range 2 {
+		if res, _ := runNTPCheck(t, checker, map[string]any{"host": host, "port": port}, 2); res.Status != "success" {
+			t.Fatalf("result = %q %q", res.Status, derefErr(res.ErrorMessage))
+		}
 	}
-	sent := binary.BigEndian.Uint64(req[40:48])
+	first, second := <-got, <-got
+	if len(first) != ntpPacketLen || first[0] != 0x23 {
+		t.Fatalf("request = %d bytes, first byte %#x; want 48 bytes, LI 0, VN 4, mode 3 (0x23)", len(first), first[0])
+	}
+	// The transmit timestamp is a random nonce, not the worker's clock.
+	a, b := binary.BigEndian.Uint64(first[40:48]), binary.BigEndian.Uint64(second[40:48])
+	if a == b {
+		t.Fatalf("two requests carried the same transmit timestamp %#x", a)
+	}
 	now := toNTPTime(time.Now())
-	if diff := int64(now - sent); diff < 0 || diff > int64(5)<<32 {
-		t.Fatalf("transmit timestamp %#x is not the worker's clock (now %#x)", sent, now)
+	if d := int64(now - a); d >= 0 && d < int64(60)<<32 {
+		t.Fatalf("transmit timestamp %#x is within a minute of the worker's clock %#x; want a random nonce", a, now)
 	}
 }
 
@@ -264,5 +287,22 @@ func TestNTPTimeConversion(t *testing.T) {
 	}
 	if got := ntpReferenceID(1, [4]byte{'G', 'P', 'S', 0}); got != "GPS" {
 		t.Fatalf("stratum 1 reference = %q", got)
+	}
+}
+
+// A worker shutdown (the parent context cancelled) unblocks the read at
+// once and reports an interrupted error, never a "no reply" failure.
+func TestNTPChecker_CancelledIsInterrupted(t *testing.T) {
+	host, port := startUDPServer(t, func([]byte) []byte { return nil })
+	raw, _ := json.Marshal(map[string]any{"host": host, "port": port})
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	start := time.Now()
+	res := NewNTPChecker(false, nil).Check(ctx, raw, 10)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("check took %v after cancellation, want it unblocked at once", elapsed)
+	}
+	if res.Status != "error" || !res.Interrupted || !strings.HasPrefix(derefErr(res.ErrorMessage), "check cancelled") {
+		t.Fatalf("result = %q %q interrupted=%v", res.Status, derefErr(res.ErrorMessage), res.Interrupted)
 	}
 }
