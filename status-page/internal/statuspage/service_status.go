@@ -23,7 +23,7 @@ type CurrentStatus struct {
 }
 
 // applyCertificate copies the certificate expiry a check recorded in its
-// metrics_data (an HTTPS, SIP-over-TLS or TLS-wrapped TCP check's) onto the
+// metrics_data (from every type listed in tlscert.MetricsPaths) onto the
 // status. The location and the expiry rule (the chain's earliest,
 // tlscert.Expiry) are shared/tlscert's, the same ones the alerter's
 // tls_expiry evaluation reads, so the page and the alert never disagree.

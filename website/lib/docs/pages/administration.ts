@@ -589,7 +589,8 @@ export const ADMINISTRATION_PAGE: DocPage = {
             ["Heartbeat", "Push monitor: `period` is the expected interval and `grace` the grace period, with a new push URL. A period over a day keeps its deadline: the interval is a day and the rest is added to the grace period"],
             ["Monitor and heartbeat groups", "Groups with their members; a paused group is created disabled"],
             ["`domain_expiration`", "One domain monitor per registrable domain (daily, down after two failing lookups, the widest warning window)"],
-            ["`udp`, `smtp`, `pop`, `imap`, `playwright`", "Not imported, with the reason"],
+            ["`smtp`, `pop`, `imap`", "Not imported yet, with the reason: recreate them as [SMTP, POP3 or IMAP monitors](/docs/monitors/#mail)"],
+            ["`udp`, `playwright`", "Not imported, with the reason"],
           ],
         },
         {

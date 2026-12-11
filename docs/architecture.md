@@ -23,8 +23,9 @@ website (`website/`) are separate applications.
 
 Worker checkers include HTTP, ping, DNS, TCP, gRPC, SIP (OPTIONS/REGISTER
 probes and INVITE test calls, the one side-effecting checker), synthetic
-API/browser, Redis, PostgreSQL, MongoDB, RabbitMQ, MySQL, and WebSocket checks,
-and domain registration lookups (RDAP with a WHOIS fallback, `shared/domainexpiry`,
+API/browser, Redis, PostgreSQL, MongoDB, RabbitMQ, MySQL, WebSocket, and mail
+server (SMTP, IMAP, POP3: greeting, STARTTLS or TLS, optional login, never a
+message) checks, and domain registration lookups (RDAP with a WHOIS fallback, `shared/domainexpiry`,
 whose server list ships embedded so private locations need no route to IANA).
 A test call with `call.media` also sends UDP RTP and RTCP during its hold to
 the address the far end's SDP answer chose, vetted by

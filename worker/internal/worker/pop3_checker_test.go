@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -163,4 +164,32 @@ func TestPOP3Checker_StalledAfterLogin(t *testing.T) {
 		t.Fatalf("status = %s (%s)", res.Status, errText(res.ErrorMessage))
 	}
 	assertNoSecret(t, res, mailTestUser, mailTestPass)
+}
+
+// A password holding a TAB or another control character is redacted from
+// the message and from the metrics (banner, capabilities), in its raw form
+// and in the form left once control characters are stripped.
+func TestPOP3Checker_ControlCharacterPasswordIsRedacted(t *testing.T) {
+	for name, pass := range map[string]string{"tab": "s3\tcr3t-Pw", "control": "s3\x01cr3t-Pw"} {
+		t.Run(name, func(t *testing.T) {
+			srv := startFakeMailServer(t, true, pop3Fake{
+				greeting: "+OK ready " + pass,
+				caps:     []string{"USER", "X-ECHO " + pass},
+				user:     mailTestUser,
+				pass:     "other",
+			}.serve)
+			res := NewPOP3Checker(false, nil).Check(context.Background(), mailConfig(t, srv, map[string]any{
+				"security": "tls", "tls_skip_verify": true, "username": mailTestUser, "password": pass,
+			}), 5)
+			msg := errText(res.ErrorMessage)
+			if res.Status != "failure" || !strings.HasPrefix(msg, "authentication rejected") || !strings.HasSuffix(msg, "password ***") {
+				t.Fatalf("status = %s (%s)", res.Status, msg)
+			}
+			m := mailResultMetrics(t, res, "pop3")
+			if m.Banner != "ready ***" || !slices.Contains(m.Capabilities, "X-ECHO ***") {
+				t.Errorf("banner = %q, capabilities = %q", m.Banner, m.Capabilities)
+			}
+			assertNoSecret(t, res, mailTestUser, pass)
+		})
+	}
 }

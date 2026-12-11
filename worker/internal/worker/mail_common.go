@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -199,8 +200,25 @@ func (s *mailSession) text(raw string) string {
 	return truncateRunes(s.clean(raw), mailServerTextMaxRunes)
 }
 
+// clean redacts before and after sanitizing: a password holding a TAB or a
+// control character matches only the raw text, and an echo whose control
+// characters the server mangled matches only the sanitized one (the secret
+// list carries both spellings).
 func (s *mailSession) clean(raw string) string {
-	cleaned := strings.Map(func(r rune) rune {
+	return strings.TrimSpace(s.redact(mailSanitize(s.redact(raw))))
+}
+
+func (s *mailSession) redact(v string) string {
+	for _, secret := range s.secrets {
+		v = strings.ReplaceAll(v, secret, "***")
+	}
+	return v
+}
+
+// mailSanitize drops control characters (TAB becomes a space) and invalid
+// UTF-8.
+func mailSanitize(raw string) string {
+	return strings.Map(func(r rune) rune {
 		if r == '\t' {
 			return ' '
 		}
@@ -209,12 +227,6 @@ func (s *mailSession) clean(raw string) string {
 		}
 		return r
 	}, raw)
-	for _, secret := range s.secrets {
-		if secret != "" {
-			cleaned = strings.ReplaceAll(cleaned, secret, "***")
-		}
-	}
-	return strings.TrimSpace(cleaned)
 }
 
 // truncateBytes keeps at most limit bytes of s, cut on a rune boundary.
@@ -271,17 +283,36 @@ func (s *mailSession) upgradeTLS(ctx context.Context, step string, cfg *tls.Conf
 }
 
 // mailCredentialSecrets is every spelling of the password a server could
-// echo back: as sent, and base64-encoded alone or inside SASL PLAIN.
+// echo back, longest first so no shorter form leaves part of a longer one:
+// as sent (POP3 PASS, an IMAP literal), inside an IMAP quoted string (\ and "
+// escaped), base64-encoded alone (AUTH LOGIN) or inside SASL PLAIN, and each
+// of those as mailSanitize leaves it. A form that is only whitespace once
+// sanitized is left out: redacting every space would protect nothing.
 func mailCredentialSecrets(username, password string) []string {
 	if password == "" {
 		return nil
 	}
 	enc := base64.StdEncoding
-	return []string{
+	quoted := imapQuote(password)
+	wire := []string{
 		password,
+		quoted[1 : len(quoted)-1],
 		enc.EncodeToString([]byte(password)),
 		enc.EncodeToString([]byte("\x00" + username + "\x00" + password)),
 	}
+	seen := map[string]bool{}
+	var forms []string
+	for _, w := range wire {
+		for _, form := range []string{w, mailSanitize(w)} {
+			if strings.TrimSpace(form) == "" || seen[form] {
+				continue
+			}
+			seen[form] = true
+			forms = append(forms, form)
+		}
+	}
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	return forms
 }
 
 func elapsedMs(since time.Time) *int64 {

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,24 @@ func TestIMAPChecker_ImplicitTLSQuotedLogin(t *testing.T) {
 	if m := mailResultMetrics(t, res, "imap"); m.TLS == nil || m.TLSVersion == "" {
 		t.Errorf("metrics = %+v", m)
 	}
+}
+
+func TestIMAPChecker_QuotedPasswordEchoIsRedacted(t *testing.T) {
+	pass := `pa"ss\word`
+	// The capability list carries the quoted spelling too, so the metrics
+	// are exercised as well as the message.
+	srv := startFakeMailServer(t, true, imapFake{caps: "IMAP4rev1 X-ECHO=" + imapQuote(pass), echoBad: true}.serve)
+	res := NewIMAPChecker(false, nil).Check(context.Background(), mailConfig(t, srv, map[string]any{
+		"security": "tls", "tls_skip_verify": true, "username": "bob", "password": pass,
+	}), 5)
+	msg := errText(res.ErrorMessage)
+	if res.Status != "failure" || msg != `LOGIN rejected: BAD Invalid arguments: LOGIN "bob" "***"` {
+		t.Fatalf("status = %s (%s)", res.Status, msg)
+	}
+	if m := mailResultMetrics(t, res, "imap"); !slices.Contains(m.Capabilities, `X-ECHO="***"`) {
+		t.Errorf("capabilities = %q", m.Capabilities)
+	}
+	assertNoSecret(t, res, "bob", pass)
 }
 
 func TestIMAPChecker_LoginRejected(t *testing.T) {

@@ -223,6 +223,9 @@ type imapFake struct {
 	caps       string // CAPABILITY before TLS
 	capsTLS    string // after STARTTLS (default: caps)
 	user, pass string
+	// echoBad answers LOGIN with BAD and the arguments exactly as received,
+	// quoting and escapes included, as a careless server might.
+	echoBad bool
 }
 
 func (f imapFake) serve(c *fakeMailConn) {
@@ -253,6 +256,10 @@ func (f imapFake) serve(c *fakeMailConn) {
 			}
 			secure = true
 		case "LOGIN":
+			if f.echoBad {
+				c.send(tag + " BAD Invalid arguments: LOGIN " + args)
+				continue
+			}
 			user, args, ok := c.imapArg(args)
 			if !ok {
 				return
@@ -406,14 +413,44 @@ func mailResultMetrics(t *testing.T, res CheckResult, kind string) *mailMetrics 
 	return m
 }
 
-// assertNoSecret fails when the password, or a base64 form of it, appears
-// in the result's message or metrics.
+// assertNoSecret fails when any spelling of the password appears in the
+// result's message or in a decoded metrics string (the raw JSON alone would
+// hide a password holding " or \ behind its escaping).
 func assertNoSecret(t *testing.T, res CheckResult, user, pass string) {
 	t.Helper()
-	text := errText(res.ErrorMessage) + string(res.MetricsData)
-	for _, s := range mailCredentialSecrets(user, pass) {
-		if strings.Contains(text, s) {
-			t.Fatalf("result leaks a credential form %q: %s", s, text)
+	texts := []string{errText(res.ErrorMessage), string(res.MetricsData)}
+	if len(res.MetricsData) > 0 {
+		var decoded any
+		if err := json.Unmarshal(res.MetricsData, &decoded); err != nil {
+			t.Fatalf("metrics_data %s: %v", res.MetricsData, err)
+		}
+		texts = append(texts, metricStrings(decoded)...)
+	}
+	for _, text := range texts {
+		for _, s := range mailCredentialSecrets(user, pass) {
+			if strings.Contains(text, s) {
+				t.Fatalf("result leaks a credential form %q: %q", s, text)
+			}
 		}
 	}
+}
+
+func metricStrings(v any) []string {
+	switch v := v.(type) {
+	case string:
+		return []string{v}
+	case []any:
+		var out []string
+		for _, e := range v {
+			out = append(out, metricStrings(e)...)
+		}
+		return out
+	case map[string]any:
+		var out []string
+		for _, e := range v {
+			out = append(out, metricStrings(e)...)
+		}
+		return out
+	}
+	return nil
 }

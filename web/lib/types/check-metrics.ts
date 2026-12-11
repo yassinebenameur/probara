@@ -407,8 +407,8 @@ export interface HTTPTimingInfo {
   total_ms?: number;
 }
 
-// A check's certificate snapshot (Go shared/tlscert Info): http.tls for
-// HTTPS checks, sip.tls for SIP over TLS, tcp.tls for TLS-wrapped TCP.
+// A check's certificate snapshot (Go shared/tlscert Info), at <type>.tls for
+// every type listed in tlscert.MetricsPaths.
 export interface TLSCertInfo {
   version?: string;
   cipher_suite?: string;
