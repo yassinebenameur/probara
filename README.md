@@ -46,10 +46,11 @@ SLA reports come in the same install.
 
 ### Checks
 
-Probara has 19 monitor types. **Web:** HTTP (status, body, header and JSON
+Probara has 22 monitor types. **Web:** HTTP (status, body, header and JSON
 assertions, phase timings, TLS-expiry alerts), multi-step API journeys,
 headless-browser journeys, WebSocket and gRPC health. **Network:** ping, DNS,
-TCP, SIP and domain registration expiry (RDAP, with WHOIS as the fallback).
+TCP, SIP, domain registration expiry (RDAP, with WHOIS as the fallback) and
+mail servers (SMTP, IMAP, POP3: greeting, STARTTLS or TLS, optional login).
 **Data:** Redis, PostgreSQL, MySQL, MongoDB and a message broker
 (RabbitMQ). **Other:** host agent (OpenTelemetry), Prometheus query
 thresholds, push heartbeats and groups. Checks run every 10 seconds to every

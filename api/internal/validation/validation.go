@@ -160,6 +160,9 @@ var activeCheckTypes = map[models.MonitorType]bool{
 	models.MonitorTypeMySQL:            true,
 	models.MonitorTypeWebSocket:        true,
 	models.MonitorTypeDomain:           true,
+	models.MonitorTypeSMTP:             true,
+	models.MonitorTypeIMAP:             true,
+	models.MonitorTypePOP3:             true,
 }
 
 // IsActiveCheckType reports whether the monitor type is actively scheduled by

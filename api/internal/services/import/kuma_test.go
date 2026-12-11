@@ -143,6 +143,22 @@ const kumaBackupFixture = `{
     },
     {
       "id": 56, "name": "Quantum probe", "type": "quantum-ping", "active": true, "interval": 60
+    },
+    {
+      "id": 60, "name": "Relay SMTPS", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "relay.example.com", "port": 465, "smtpSecurity": "secure"
+    },
+    {
+      "id": 61, "name": "Submission", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "smtp.example.com", "port": "587", "smtpSecurity": "starttls"
+    },
+    {
+      "id": 62, "name": "Inbound MX", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "mx.example.com", "smtpSecurity": null
+    },
+    {
+      "id": 63, "name": "Odd relay", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "odd.example.com", "port": 25, "smtpSecurity": "ssl-maybe"
     }
   ]
 }`
@@ -332,6 +348,23 @@ func TestParseKumaExport_TypeMappingTable(t *testing.T) {
 			},
 		},
 		{
+			name:   "Relay SMTPS",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "relay.example.com", "port": 465, "security": "tls"},
+		},
+		{
+			name:   "Submission",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "smtp.example.com", "port": 587, "security": "starttls"},
+		},
+		{
+			// Kuma dials 25 without a port, and its unset security is an
+			// opportunistic STARTTLS, which imports as cleartext.
+			name:   "Inbound MX",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "mx.example.com", "port": 25, "security": "none"},
+		},
+		{
 			name: "Legacy portal",
 			want: models.MonitorTypeHTTP,
 			config: map[string]interface{}{
@@ -412,6 +445,7 @@ func TestParseKumaExport_SkipsUnmappableTypes(t *testing.T) {
 		"Broker":         "management HTTP API",
 		"Game server":    "Steam server queries",
 		"Quantum probe":  `unrecognized Uptime Kuma monitor type "quantum-ping"`,
+		"Odd relay":      `unrecognized SMTP security "ssl-maybe"`,
 		"Containers":     "none of the group's monitors could be imported",
 	}
 
@@ -886,5 +920,21 @@ func TestKumaPingCount(t *testing.T) {
 		if reason != "" || config["count"] != tc.wantCount || (len(warnings) > 0) != tc.warns {
 			t.Errorf("ping_count %d: config %v warnings %v reason %q", tc.count, config, warnings, reason)
 		}
+	}
+}
+
+func TestKumaSMTPConfig_OpportunisticSTARTTLSWarns(t *testing.T) {
+	preview := parseKumaFixture(t)
+	row := kumaRowByName(t, preview, "Inbound MX")
+	if !hasWarning(row.Warnings, "set starttls if the server supports it") {
+		t.Fatalf("opportunistic STARTTLS is not reported: %v", row.Warnings)
+	}
+	for _, name := range []string{"Relay SMTPS", "Submission"} {
+		if hasWarning(kumaRowByName(t, preview, name).Warnings, "starttls") {
+			t.Fatalf("%s needs no security warning", name)
+		}
+	}
+	if _, _, reason := kumaSMTPConfig(kumaMonitor{Type: "smtp", Port: 25}); reason != "monitor has no hostname" {
+		t.Fatalf("hostless smtp: reason = %q", reason)
 	}
 }

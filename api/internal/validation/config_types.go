@@ -84,3 +84,12 @@ func (*RabbitMQConfigValidator) ConfigType() reflect.Type {
 func (*DomainConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.DomainMonitorConfig]()
 }
+func (*SMTPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SMTPMonitorConfig]()
+}
+func (*IMAPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.IMAPMonitorConfig]()
+}
+func (*POP3ConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.POP3MonitorConfig]()
+}

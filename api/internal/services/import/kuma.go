@@ -60,6 +60,7 @@ var kumaTypeTargets = map[string]models.MonitorType{
 	"mysql":        models.MonitorTypeMySQL,
 	"mongodb":      models.MonitorTypeMongoDB,
 	"redis":        models.MonitorTypeRedis,
+	"smtp":         models.MonitorTypeSMTP,
 }
 
 // kumaSkipReasons explains, per Kuma type, why there is nothing faithful to
@@ -77,7 +78,6 @@ var kumaSkipReasons = map[string]string{
 	"tailscale-ping": "Tailscale ping requires the tailscale CLI on the prober",
 	"manual":         "a manually-set status has no scheduled-check equivalent",
 	"rabbitmq":       "Uptime Kuma polls the RabbitMQ management HTTP API while Probara's rabbitmq monitor performs an AMQP handshake - different port, different credential, different failure modes",
-	"smtp":           "an SMTP banner check would degrade to a bare TCP connect",
 	"real-browser":   "a real-browser check would degrade to a page load with no assertions - recreate it as a synthetic_browser monitor with steps",
 }
 
@@ -334,6 +334,10 @@ type kumaMonitor struct {
 	GRPCMethod      string   `json:"grpcMethod"`
 	GRPCEnableTLS   kumaBool `json:"grpcEnableTls"`
 
+	// smtp (Kuma 2): "secure" (SMTPS), "starttls" (required) or
+	// "nostarttls"; unset means STARTTLS when the server offers it.
+	SMTPSecurity string `json:"smtpSecurity"`
+
 	// databases
 	DatabaseConnectionString string `json:"databaseConnectionString"`
 	DatabaseQuery            string `json:"databaseQuery"`
@@ -487,6 +491,8 @@ func translateKumaMonitor(monitor kumaMonitor, notifierNames map[string]string) 
 		config, warnings, reason = kumaGroupConfig()
 	case "postgres", "mysql", "mongodb", "redis":
 		config, warnings, reason, disable = kumaDBConfig(monitor, target)
+	case "smtp":
+		config, warnings, reason = kumaSMTPConfig(monitor)
 	default:
 		return nil, fmt.Sprintf("unrecognized Uptime Kuma monitor type %q", kumaType)
 	}
@@ -764,6 +770,42 @@ func kumaTCPConfig(monitor kumaMonitor) (map[string]interface{}, []string, strin
 		return nil, nil, "TCP monitors require a port, and this one has none"
 	}
 	return map[string]interface{}{"host": host, "port": port}, nil, ""
+}
+
+// kumaSMTPConfig maps Kuma's SMTP monitor (nodemailer's verify: connect,
+// greet, EHLO, optional STARTTLS, no login) onto the smtp type. Kuma dials
+// port 25 when none is set, whatever the security, so that port is kept
+// rather than the type's default for the mode.
+func kumaSMTPConfig(monitor kumaMonitor) (map[string]interface{}, []string, string) {
+	host := strings.TrimSpace(monitor.Hostname)
+	if host == "" {
+		return nil, nil, "monitor has no hostname"
+	}
+	port := int(monitor.Port)
+	if port < 0 || port > 65535 {
+		return nil, nil, fmt.Sprintf("SMTP port %d is out of range", port)
+	}
+	if port == 0 {
+		port = 25
+	}
+	var warnings []string
+	var security string
+	switch strings.ToLower(strings.TrimSpace(monitor.SMTPSecurity)) {
+	case "secure":
+		security = sharedmodels.MailSecurityTLS
+	case "starttls":
+		security = sharedmodels.MailSecurityStartTLS
+	case "nostarttls":
+		security = sharedmodels.MailSecurityNone
+	case "":
+		// Opportunistic STARTTLS has no equivalent: a starttls monitor fails
+		// where the server offers none. Cleartext keeps Kuma's outcome.
+		security = sharedmodels.MailSecurityNone
+		warnings = append(warnings, "Uptime Kuma upgraded with STARTTLS only when the server offered it; imported with security none - set starttls if the server supports it")
+	default:
+		return nil, nil, fmt.Sprintf("unrecognized SMTP security %q", monitor.SMTPSecurity)
+	}
+	return map[string]interface{}{"host": host, "port": port, "security": security}, warnings, ""
 }
 
 func kumaPingConfig(monitor kumaMonitor) (map[string]interface{}, []string, string) {

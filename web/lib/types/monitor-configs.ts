@@ -18,7 +18,10 @@ export type MonitorType =
   | "mysql"
   | "websocket"
   | "prometheus"
-  | "domain";
+  | "domain"
+  | "smtp"
+  | "imap"
+  | "pop3";
 
 // Secret config fields (passwords, connection strings) are write-only: the
 // API returns "***" in their place, and submitting "***" back keeps the
@@ -175,6 +178,37 @@ export interface TCPMonitorConfig {
   /** PEM CA certificates trusted besides the system store (requires use_tls). */
   tls_ca_pem?: string;
 }
+
+// Mail server monitors (shared/models/mail.go): handshake plus an optional
+// login; a check never sends, reads or deletes mail.
+export type MailSecurity = "none" | "starttls" | "tls";
+
+export interface MailServerConfig {
+  host: string;
+  /** Absent: the protocol's port for the security mode (25/587/465, 143/993, 110/995). */
+  port?: number;
+  security: MailSecurity;
+  /** The fields below need starttls or tls. */
+  tls_skip_verify?: boolean;
+  tls_server_name?: string;
+  /** Opens a tls_expiry alert under this many days left. */
+  tls_min_days_valid?: number;
+  username?: string;
+  /** Write-only: read back as "***". */
+  password?: string;
+  /** Lets security none send credentials in cleartext. */
+  allow_plaintext_auth?: boolean;
+}
+
+export interface SMTPMonitorConfig extends MailServerConfig {
+  /** Name sent in EHLO/HELO; "probara.invalid" when absent. */
+  ehlo_name?: string;
+  /** Substring the 220 greeting must contain. */
+  expect_banner?: string;
+}
+
+export type IMAPMonitorConfig = MailServerConfig;
+export type POP3MonitorConfig = MailServerConfig;
 
 export interface GroupMonitorConfig {
   monitor_ids: string[];
@@ -496,7 +530,10 @@ export type MonitorConfig =
   | MySQLMonitorConfig
   | WebSocketMonitorConfig
   | PrometheusMonitorConfig
-  | DomainMonitorConfig;
+  | DomainMonitorConfig
+  | SMTPMonitorConfig
+  | IMAPMonitorConfig
+  | POP3MonitorConfig;
 
 // Domain registration expiry (shared/models/domain.go). min_days_valid absent
 // means 30 days.

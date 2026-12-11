@@ -6069,6 +6069,9 @@
                 "basic_auth_password",
                 "secret_headers"
               ],
+              "imap": [
+                "password"
+              ],
               "mongodb": [
                 "connection_string",
                 "password",
@@ -6078,6 +6081,9 @@
                 "connection_string",
                 "password",
                 "tls_client_key_pem"
+              ],
+              "pop3": [
+                "password"
               ],
               "postgres": [
                 "connection_string",
@@ -6102,6 +6108,9 @@
                 "tls_client_key_pem"
               ],
               "sip": [
+                "password"
+              ],
+              "smtp": [
                 "password"
               ],
               "synthetic_api": [
@@ -19070,6 +19079,9 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
@@ -19079,6 +19091,9 @@
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -19103,6 +19118,9 @@
                         "tls_client_key_pem"
                       ],
                       "sip": [
+                        "password"
+                      ],
+                      "smtp": [
                         "password"
                       ],
                       "synthetic_api": [
@@ -19260,15 +19278,18 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
                       "mysql",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
@@ -20262,6 +20283,9 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
@@ -20271,6 +20295,9 @@
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -20295,6 +20322,9 @@
                         "tls_client_key_pem"
                       ],
                       "sip": [
+                        "password"
+                      ],
+                      "smtp": [
                         "password"
                       ],
                       "synthetic_api": [
@@ -20334,15 +20364,18 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
                       "mysql",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
@@ -20534,6 +20567,9 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
@@ -20543,6 +20579,9 @@
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -20567,6 +20606,9 @@
                         "tls_client_key_pem"
                       ],
                       "sip": [
+                        "password"
+                      ],
+                      "smtp": [
                         "password"
                       ],
                       "synthetic_api": [
@@ -20732,15 +20774,18 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
                       "mysql",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",

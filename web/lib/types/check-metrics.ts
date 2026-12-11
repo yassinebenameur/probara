@@ -108,6 +108,32 @@ export interface GRPCMetrics {
   serving_status?: string;
 }
 
+// metrics_data.smtp / .imap / .pop3 of a mail server check
+// (worker/internal/worker/mail_common.go mailMetrics).
+export interface MailMetrics {
+  host?: string;
+  port?: number;
+  security?: string;
+  banner?: string;
+  capabilities?: string[];
+  tls_version?: string;
+  tls?: TLSCertInfo;
+  /** Set only when a login was attempted. */
+  authenticated?: boolean;
+  preauth?: boolean;
+  connect_ms?: number;
+  greeting_ms?: number;
+  tls_ms?: number;
+  auth_ms?: number;
+  assertions_failed?: string[];
+}
+
+export interface MailMetricsEnvelope {
+  smtp?: MailMetrics;
+  imap?: MailMetrics;
+  pop3?: MailMetrics;
+}
+
 export interface TCPMetricsEnvelope {
   tcp?: TCPMetrics;
 }
