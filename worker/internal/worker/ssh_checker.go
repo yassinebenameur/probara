@@ -51,9 +51,29 @@ type sshMetricsEnvelope struct {
 	SSH *sshMetrics `json:"ssh"`
 }
 
-// errSSHKexOnly ends a credential-less check right after the server answered
-// the "none" login: the key exchange is done and nothing else is wanted.
+// errSSHKexOnly ends a credential-less check inside the host key callback,
+// once the key exchange is verified: the client never asks for the
+// ssh-userauth service, so the server sees no login attempt at all (a
+// "none" attempt is logged as "Invalid user …" and trips fail2ban).
 var errSSHKexOnly = errors.New("ssh: key exchange only")
+
+// sshHostKeyAlgorithms is OpenSSH's client preference order without the
+// host certificate algorithms. The pinned fingerprint is the key ssh-keygen
+// and known_hosts show (ed25519 first on a stock server); x/crypto's default
+// prefers certificates, then ECDSA and RSA, and a certificate's fingerprint
+// changes on every re-sign. ssh-rsa (SHA-1) stays last for old servers: it
+// signs with the same RSA key, so the fingerprint is the same.
+var sshHostKeyAlgorithms = []string{
+	ssh.KeyAlgoED25519,
+	ssh.KeyAlgoECDSA256,
+	ssh.KeyAlgoECDSA384,
+	ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoSKED25519,
+	ssh.KeyAlgoSKECDSA256,
+	ssh.KeyAlgoRSASHA512,
+	ssh.KeyAlgoRSASHA256,
+	ssh.KeyAlgoRSA,
+}
 
 // sshHostKeyChangedError is a host key that differs from the pinned one.
 type sshHostKeyChangedError struct {
@@ -135,10 +155,9 @@ func (c *SSHChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 	)
 	sshStart := time.Now()
 	clientConfig := &ssh.ClientConfig{
-		// The "none" login of a credential-less check still names a user;
-		// the username when set, else a fixed placeholder.
-		User: sshLoginUser(config.Username),
-		Auth: auth,
+		User:              strings.TrimSpace(config.Username),
+		Auth:              auth,
+		HostKeyAlgorithms: sshHostKeyAlgorithms,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			// Called after the server proved it holds the key (its
 			// signature over the exchange hash verified).
@@ -152,17 +171,17 @@ func (c *SSHChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 				pinError = &sshHostKeyChangedError{expected: pinned, got: fingerprint}
 				return pinError
 			}
+			if !login {
+				// Stop before the client requests ssh-userauth: no
+				// login of any kind reaches the server.
+				return errSSHKexOnly
+			}
 			return nil
 		},
 		AuthCallback: func(authCtx *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 			mu.Lock()
 			allowed = append([]string(nil), authCtx.AllowedMethods...)
 			mu.Unlock()
-			if !login {
-				// The "none" attempt is done: the key exchange is
-				// complete and no login was asked for.
-				return nil, errSSHKexOnly
-			}
 			return nil, nil // the configured method, from Auth
 		},
 	}
@@ -226,14 +245,6 @@ func (c *SSHChecker) Check(ctx context.Context, configRaw json.RawMessage, timeo
 	}
 }
 
-// sshLoginUser is the user name a login (or the "none" attempt) names.
-func sshLoginUser(username string) string {
-	if u := strings.TrimSpace(username); u != "" {
-		return u
-	}
-	return "probara"
-}
-
 // parseSSHPrivateKey parses a pasted private key. Its errors are fixed
 // messages: a parser error may quote the key material it choked on.
 func parseSSHPrivateKey(key, passphrase string) (ssh.Signer, error) {
@@ -244,6 +255,11 @@ func parseSSHPrivateKey(key, passphrase string) (ssh.Signer, error) {
 	)
 	if passphrase != "" {
 		signer, err = ssh.ParsePrivateKeyWithPassphrase(pemBytes, []byte(passphrase))
+		if err != nil && sshKeyNotEncrypted(err) {
+			// A passphrase kept from an earlier, encrypted key: the key
+			// pasted since has none, so parse it as it is.
+			signer, err = ssh.ParsePrivateKey(pemBytes)
+		}
 	} else {
 		signer, err = ssh.ParsePrivateKey(pemBytes)
 	}
@@ -259,6 +275,13 @@ func parseSSHPrivateKey(key, passphrase string) (ssh.Signer, error) {
 	default:
 		return nil, errors.New("config: private_key could not be parsed")
 	}
+}
+
+// sshKeyNotEncrypted reports x/crypto's refusal to decrypt a key that is not
+// encrypted (OpenSSH format, then PEM).
+func sshKeyNotEncrypted(err error) bool {
+	msg := err.Error()
+	return msg == "ssh: key is not password protected" || msg == "ssh: not an encrypted key"
 }
 
 // sshIsTimeout reports a read or write that ran into the check deadline.

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,29 +38,40 @@ func TestMSSQLChecker_InvalidConnectionString(t *testing.T) {
 	result := NewMSSQLChecker(false, nil).Check(context.Background(),
 		json.RawMessage(`{"connection_string":"sqlserver://probe:pw@sql.internal?encrypt=sometimes"}`), 5)
 	msg := errText(result.ErrorMessage)
-	if result.Status != "error" || !strings.Contains(msg, "connection_string") {
-		t.Fatalf("result = %s %q, want a connection_string error", result.Status, msg)
-	}
-	if strings.Contains(msg, "pw") {
-		t.Fatalf("error %q echoes the password", msg)
+	// A fixed message: the driver's own can quote values from the string.
+	if result.Status != "error" || msg != "config: "+errMSSQLConnectionStringUnparsable.Error() {
+		t.Fatalf("result = %s %q, want %q", result.Status, msg, errMSSQLConnectionStringUnparsable)
 	}
 }
 
 // The driver reads certificate=/serverCertificate= paths while it parses a
 // connection string; the checker refuses them before parsing.
 func TestMSSQLChecker_FileParameterRefusedBeforeParsing(t *testing.T) {
-	for _, cs := range []string{
-		"sqlserver://sql.internal?certificate=/nonexistent/probara-test.pem&encrypt=true",
-		"server=sql.internal;encrypt=true;ServerCertificate=/nonexistent/probara-test.pem",
+	// A real, readable PEM file: had the driver parsed the string, it would
+	// have read it and gone on to dial, never reporting a refusal.
+	ca := issueTCPTestCert(t, "Test CA", time.Now().Add(time.Hour), nil, true)
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, []byte(caPEM(ca)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for cs, want := range map[string]string{
+		"sqlserver://sql.internal?certificate=" + path + "&encrypt=true":        "reads a file on the worker",
+		"server=sql.internal;encrypt=true;ServerCertificate=" + path:            "reads a file on the worker",
+		"server=sql.internal; Server Certificate =" + path:                      "reads a file on the worker",
+		"odbc:server=sql.internal;CERTIFICATE={" + path + "}":                   "reads a file on the worker",
+		"SQLSERVER://sql.internal?x=1;certificate=" + path:                      "sqlserver:// in lower case",
+		"Sqlserver://sql.internal;certificate=" + path:                          "sqlserver:// in lower case",
+		"{x;certificate=" + path + ";server=sql.internal;user id=u":             "reads a file on the worker",
+		"server=sql.internal;user id=u;password=\"a;certificate=" + path + "\"": "reads a file on the worker",
 	} {
 		raw, _ := json.Marshal(map[string]string{"connection_string": cs})
 		result := NewMSSQLChecker(false, nil).Check(context.Background(), raw, 5)
 		msg := errText(result.ErrorMessage)
-		if result.Status != "error" || !strings.Contains(msg, "reads a file on the worker") {
-			t.Fatalf("%s: result = %s %q, want the file parameter refused", cs, result.Status, msg)
+		if result.Status != "error" || !strings.Contains(msg, want) {
+			t.Fatalf("%s: result = %s %q, want %q", cs, result.Status, msg, want)
 		}
-		if strings.Contains(msg, "cannot read") || strings.Contains(msg, "no such file") {
-			t.Fatalf("%s: the driver tried to read the file: %q", cs, msg)
+		if strings.Contains(msg, path) || strings.Contains(msg, "cannot read") {
+			t.Fatalf("%s: the result reveals the file: %q", cs, msg)
 		}
 	}
 }
@@ -214,11 +227,36 @@ func TestBuildMSSQLConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("ca pem with encryption disabled", func(t *testing.T) {
+	t.Run("ca pem only where the certificate is verified", func(t *testing.T) {
 		pem := "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
-		_, err := buildMSSQLConfig(&models.MSSQLMonitorConfig{ConnectionString: "sqlserver://probe@sql.internal?encrypt=disable", DBTLSConfig: models.DBTLSConfig{TLSCAPem: &pem}})
-		if err == nil || !strings.Contains(err.Error(), "tls_ca_pem needs an encrypted connection") {
-			t.Fatalf("err = %v", err)
+		for _, cs := range []string{
+			"sqlserver://probe@sql.internal?encrypt=disable",
+			// No encrypt key: the driver trusts any certificate.
+			"sqlserver://probe@sql.internal",
+			"server=sql.internal;user id=probe;encrypt=true;TrustServerCertificate=true",
+		} {
+			_, err := buildMSSQLConfig(&models.MSSQLMonitorConfig{ConnectionString: cs, DBTLSConfig: models.DBTLSConfig{TLSCAPem: &pem}})
+			if err == nil || !strings.Contains(err.Error(), "tls_ca_pem requires") {
+				t.Fatalf("%s: err = %v, want the CA refused", cs, err)
+			}
+		}
+		skip := true
+		_, err := buildMSSQLConfig(&models.MSSQLMonitorConfig{ConnectionString: "sqlserver://probe@sql.internal?encrypt=true", TLSSkipVerify: &skip, DBTLSConfig: models.DBTLSConfig{TLSCAPem: &pem}})
+		if err == nil || !strings.Contains(err.Error(), "tls_skip_verify") {
+			t.Fatalf("skip verify: err = %v, want the CA refused", err)
+		}
+	})
+
+	t.Run("state-changing parameters and the admin connection", func(t *testing.T) {
+		for _, cs := range []string{
+			"server=sql.internal;user id=probe;change password=new",
+			"server=admin:sql.internal;user id=probe",
+			"sqlserver://probe@sql.internal?protocol=admin",
+			"odbc:server=sql.internal;uid=probe;Change Password={new}",
+		} {
+			if _, err := buildMSSQLConfig(&models.MSSQLMonitorConfig{ConnectionString: cs}); err == nil {
+				t.Fatalf("%s: want an error", cs)
+			}
 		}
 	})
 

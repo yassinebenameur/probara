@@ -327,11 +327,16 @@ func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 		return fmt.Errorf("invalid mssql config: %w", err)
 	}
 
+	// A stored connection string arrives as "***" or as its ciphertext
+	// envelope; its content cannot be read here, so only the rules that do
+	// not need it apply (the worker validates the decrypted value).
+	storedConnectionString := config.ConnectionString == secrets.MaskedSecret || secrets.LooksLikeEnvelope(config.ConnectionString)
 	if config.ConnectionString != "" {
 		// The driver also accepts ADO (server=…;user id=…) and odbc:
-		// connection strings; only URI forms are scheme-checked.
-		if strings.Contains(config.ConnectionString, "://") {
-			if err := validateDBConnectionString(config.ConnectionString, "sqlserver"); err != nil {
+		// connection strings; only the sqlserver:// form is a URI, and
+		// config.Validate refuses any other scheme.
+		if strings.HasPrefix(strings.TrimSpace(config.ConnectionString), "sqlserver://") {
+			if err := validateDBConnectionString(strings.TrimSpace(config.ConnectionString), "sqlserver"); err != nil {
 				return err
 			}
 		}
@@ -344,9 +349,14 @@ func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 		}
 	}
 
-	// SQL Server-only rules: no file-reading connection string parameters,
-	// no client certificates.
-	if err := config.Validate(); err != nil {
+	// SQL Server-only rules: no file-reading or state-changing connection
+	// string parameters, no client certificates, a CA only where the
+	// certificate is verified.
+	validateMSSQL := config.Validate
+	if storedConnectionString {
+		validateMSSQL = config.ValidateWithoutConnectionString
+	}
+	if err := validateMSSQL(); err != nil {
 		return err
 	}
 

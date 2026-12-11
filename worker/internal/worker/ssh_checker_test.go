@@ -2,8 +2,11 @@ package worker
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"encoding/pem"
 	"net"
@@ -26,7 +29,9 @@ type testSSHServer struct {
 	channels atomic.Int64
 	requests atomic.Int64
 	logins   atomic.Int64
-	wg       sync.WaitGroup
+	// authAttempts counts every ssh-userauth request, "none" included.
+	authAttempts atomic.Int64
+	wg           sync.WaitGroup
 }
 
 const (
@@ -34,7 +39,9 @@ const (
 	testSSHPassword = "s3cret-pw-value"
 )
 
-func newTestSSHServer(t *testing.T, authorized ssh.PublicKey) *testSSHServer {
+// newTestSSHServer serves an ed25519 host key (srv.hostKey), plus any
+// extraHostKeys of other types.
+func newTestSSHServer(t *testing.T, authorized ssh.PublicKey, extraHostKeys ...ssh.Signer) *testSSHServer {
 	t.Helper()
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -61,8 +68,14 @@ func newTestSSHServer(t *testing.T, authorized ssh.PublicKey) *testSSHServer {
 			}
 			return nil, errTestSSHDenied
 		},
+		AuthLogCallback: func(ssh.ConnMetadata, string, error) {
+			srv.authAttempts.Add(1)
+		},
 	}
 	cfg.AddHostKey(hostKey)
+	for _, key := range extraHostKeys {
+		cfg.AddHostKey(key)
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -199,7 +212,7 @@ func TestSSHChecker_NoCredentialsRecordsBannerAndHostKey(t *testing.T) {
 	result := NewSSHChecker(false, nil).Check(context.Background(),
 		sshCheckConfig(t, map[string]any{"host": "127.0.0.1", "port": srv.port}), 5)
 	if result.Status != "success" {
-		t.Fatalf("status = %s (%s), want success: the refused \"none\" login is expected", result.Status, sshErrMsg(result))
+		t.Fatalf("status = %s (%s), want success after the key exchange alone", result.Status, sshErrMsg(result))
 	}
 	m := decodeSSHMetrics(t, result)
 	if m.ServerVersion != "SSH-2.0-OpenSSH_9.6p1 Test-1" {
@@ -218,8 +231,63 @@ func TestSSHChecker_NoCredentialsRecordsBannerAndHostKey(t *testing.T) {
 		t.Errorf("metrics_data = %s", result.MetricsData)
 	}
 	srv.waitIdle(t)
-	if srv.logins.Load() != 0 {
-		t.Error("a credential-less check logged in")
+	// No ssh-userauth request of any method, "none" included: OpenSSH
+	// logs a "none" attempt as "Invalid user", which fail2ban bans.
+	if srv.logins.Load() != 0 || srv.authAttempts.Load() != 0 {
+		t.Errorf("a credential-less check made %d auth attempts (%d logins), want none", srv.authAttempts.Load(), srv.logins.Load())
+	}
+	if srv.channels.Load() != 0 || srv.requests.Load() != 0 {
+		t.Errorf("channels %d, requests %d, want none", srv.channels.Load(), srv.requests.Load())
+	}
+}
+
+// The checker prefers host key algorithms in OpenSSH's order, so the key it
+// records and pins is the ed25519 key ssh-keygen and known_hosts show, not
+// the ECDSA or RSA key x/crypto would pick by default.
+func TestSSHChecker_PrefersEd25519HostKeyLikeOpenSSH(t *testing.T) {
+	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecdsaSigner, err := ssh.NewSignerFromKey(ecdsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaSigner, err := ssh.NewSignerFromKey(rsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The ed25519 key is added first here; order the extra keys so the
+	// server's own preference cannot be what decides.
+	srv := newTestSSHServer(t, nil, rsaSigner, ecdsaSigner)
+	want := ssh.FingerprintSHA256(srv.hostKey.PublicKey())
+	result := NewSSHChecker(false, nil).Check(context.Background(),
+		sshCheckConfig(t, map[string]any{"host": "127.0.0.1", "port": srv.port, "host_key_sha256": want}), 5)
+	if result.Status != "success" {
+		t.Fatalf("status = %s (%s), want success with the ed25519 key pinned", result.Status, sshErrMsg(result))
+	}
+	m := decodeSSHMetrics(t, result)
+	if m.HostKeyType != "ssh-ed25519" || m.HostKeySHA256 != want {
+		t.Fatalf("negotiated %s %s, want ssh-ed25519 %s", m.HostKeyType, m.HostKeySHA256, want)
+	}
+}
+
+// A passphrase kept from an earlier, encrypted key must not break a new
+// unencrypted key: x/crypto refuses to "decrypt" it, and the checker parses
+// it as it is.
+func TestSSHChecker_StalePassphraseOnUnencryptedKey(t *testing.T) {
+	pub, key := testSSHKeyPair(t, "")
+	srv := newTestSSHServer(t, pub)
+	result := NewSSHChecker(false, nil).Check(context.Background(), sshCheckConfig(t, map[string]any{
+		"host": "127.0.0.1", "port": srv.port, "username": testSSHUser,
+		"private_key": key, "private_key_passphrase": "left-over-passphrase",
+	}), 5)
+	if result.Status != "success" {
+		t.Fatalf("status = %s (%s), want success", result.Status, sshErrMsg(result))
 	}
 }
 

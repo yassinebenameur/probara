@@ -200,12 +200,19 @@ func newMSSQLConnector(cfg msdsn.Config, guard *dialGuard) *mssql.Connector {
 	return connector
 }
 
+// errMSSQLConnectionStringUnparsable is the only parse failure a check
+// reports for a connection string: the driver's own message can quote
+// values, credentials and paths from it.
+var errMSSQLConnectionStringUnparsable = errors.New("invalid connection_string: connection string could not be parsed")
+
 // buildMSSQLConfig assembles the driver config from either a connection
 // string (sqlserver:// URI, ADO or odbc: string) or the discrete fields, then
 // layers tls_skip_verify and the pasted CA on top.
 func buildMSSQLConfig(config *models.MSSQLMonitorConfig) (msdsn.Config, error) {
 	// Before any parsing: the driver reads certificate files named in a
-	// connection string while it parses it.
+	// connection string while it parses it. Validate scans every syntax the
+	// driver could read the string as, with no stored-secret exemption: the
+	// worker always holds the decrypted value.
 	if err := config.Validate(); err != nil {
 		return msdsn.Config{}, err
 	}
@@ -218,25 +225,34 @@ func buildMSSQLConfig(config *models.MSSQLMonitorConfig) (msdsn.Config, error) {
 	cfg, err := msdsn.Parse(cs)
 	if err != nil {
 		if usingConnString {
-			return msdsn.Config{}, fmt.Errorf("invalid connection_string: %w", err)
+			return msdsn.Config{}, errMSSQLConnectionStringUnparsable
 		}
-		return msdsn.Config{}, err
+		return msdsn.Config{}, errors.New("host, username or database could not be used in a connection")
 	}
-	for _, protocol := range cfg.Protocols {
-		// "admin" is the dedicated admin connection, also TCP.
-		if protocol != "tcp" && protocol != "admin" {
-			return msdsn.Config{}, fmt.Errorf("only tcp connections are supported (got %q)", protocol)
-		}
+	// The driver's own reading backs up the scan in Validate: plain TCP
+	// only (never the dedicated admin connection), and no password change.
+	if len(cfg.Protocols) != 1 || cfg.Protocols[0] != "tcp" || cfg.BrowserMessage == msdsn.BrowserDAC {
+		return msdsn.Config{}, errors.New("only plain tcp connections are supported (no dedicated admin connection, named pipes or shared memory)")
+	}
+	if cfg.ChangePassword != "" {
+		return msdsn.Config{}, errors.New(`connection_string parameter "change password" changes the login's password; a monitor only logs in`)
 	}
 
 	skipVerify := config.TLSSkipVerify != nil && *config.TLSSkipVerify
+	hasCA := pemValue(config.TLSCAPem) != ""
 	if cfg.TLSConfig == nil {
 		// encrypt=disable: no TLS at all, so pasted CA material has
 		// nothing to verify.
-		if pemValue(config.TLSCAPem) != "" {
+		if hasCA {
 			return msdsn.Config{}, errors.New("tls_ca_pem needs an encrypted connection (the connection string disables encryption)")
 		}
 		return cfg, nil
+	}
+	// A CA only counts where the driver verifies the certificate: encrypt
+	// required or strict, and no TrustServerCertificate. The driver's
+	// default (no encrypt key) trusts anything.
+	if hasCA && (!mssqlRecordsTLS(cfg) || cfg.TLSConfig.InsecureSkipVerify || skipVerify) {
+		return msdsn.Config{}, errors.New("tls_ca_pem requires an encrypted, verified connection: set encrypt=true (or strict) and leave TrustServerCertificate and tls_skip_verify off")
 	}
 	patched, err := applyDBTLSMaterial(cfg.TLSConfig, config.DBTLSConfig, cfg.TLSConfig.ServerName)
 	if err != nil {

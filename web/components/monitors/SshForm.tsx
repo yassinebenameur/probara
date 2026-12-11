@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Pin } from 'lucide-react';
 import { getMonitorResults } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { formatDateTime } from '@/lib/format';
 import { Monitor, CreateMonitorRequest, UpdateMonitorRequest } from '@/lib/types';
 import {
   SSH_DEFAULT_PORT,
@@ -12,6 +13,7 @@ import {
   initialSshFormState,
   latestObservedSshHostKey,
   sshFormErrors,
+  sshPinUnavailableReason,
   storedSshSecrets,
 } from '@/lib/monitor-form/ssh';
 import FormField from '@/components/ui/FormField';
@@ -66,19 +68,28 @@ export default function SshForm({ monitor, initialData, onSubmit, onCancel, load
   const formRef = useRef<HTMLFormElement>(null);
 
   const mode = formData.credential_mode;
+  const pinUnavailable = sshPinUnavailableReason(formData, monitor);
 
-  // Copies the fingerprint the latest check saw. Trust on first use: the
+  // Copies the fingerprint the latest check saw, and says which check that
+  // was (when, from where, and whether it failed). Trust on first use: the
   // operator is pinning whatever answered, so the hint says to compare it
   // with the server's own (ssh-keygen -lf) when that matters.
   const pinCurrentHostKey = async () => {
-    if (!monitor) return;
+    if (!monitor || pinUnavailable) return;
     setPinState({ busy: true, note: '' });
     try {
       const response = await getMonitorResults(monitor.id, { limit: PIN_RESULTS_LIMIT });
-      const key = latestObservedSshHostKey(response.results);
-      if (key) {
-        setFormData((prev) => ({ ...prev, host_key_sha256: key }));
-        setPinState({ busy: false, note: '' });
+      const seen = latestObservedSshHostKey(response.results);
+      if (seen) {
+        setFormData((prev) => ({ ...prev, host_key_sha256: seen.key }));
+        const where = seen.locationName ? `from ${seen.locationName}` : 'from the default fleet';
+        const type = seen.keyType ? `${seen.keyType} key` : 'Key';
+        setPinState({
+          busy: false,
+          note: `${type} seen by the check at ${formatDateTime(seen.checkedAt)} ${where}${
+            seen.failed ? ' (a failed check: make sure this is the key you expect)' : ''
+          }. Save to pin it`,
+        });
       } else {
         setPinState({ busy: false, note: 'No recent check recorded a host key yet. Run the check, then try again.' });
       }
@@ -181,7 +192,8 @@ export default function SshForm({ monitor, initialData, onSubmit, onCancel, load
                     variant="subtle"
                     icon={<Pin strokeWidth={1.75} />}
                     loading={pinState.busy}
-                    disabled={pinState.busy}
+                    disabled={pinState.busy || Boolean(pinUnavailable)}
+                    title={pinUnavailable}
                     onClick={pinCurrentHostKey}
                   >
                     Pin current host key
@@ -189,10 +201,11 @@ export default function SshForm({ monitor, initialData, onSubmit, onCancel, load
                 )}
               </div>
               <FieldHint>
-                {pinState.note ||
+                {(isEditMode && pinUnavailable) ||
+                  pinState.note ||
                   (isEditMode
-                    ? 'Fail the check when the server presents another key. "Pin current host key" copies the fingerprint the latest check saw; compare it with ssh-keygen -lf on the server if the path to it is not trusted'
-                    : 'Fail the check when the server presents another key. Paste the fingerprint ssh-keygen -lf prints, or save first and pin the key the first check sees')}
+                    ? 'Fail the check when the server presents another key. Pin the key of the type shown under Server on the monitor page (ed25519 first, as OpenSSH). "Pin current host key" copies the fingerprint the latest check saw; compare it with ssh-keygen -lf on the server if the path to it is not trusted'
+                    : 'Fail the check when the server presents another key. Paste the fingerprint ssh-keygen -lf prints for the key type the check negotiates (ed25519 first, as OpenSSH), or save first and pin the key the first check sees')}
               </FieldHint>
             </>
           )}
@@ -275,7 +288,9 @@ export default function SshForm({ monitor, initialData, onSubmit, onCancel, load
               <SecretInput
                 value={formData.private_key_passphrase}
                 onChange={(v) => setFormData({ ...formData, private_key_passphrase: v })}
-                hasStored={stored.passphrase && !formData.passphrase_cleared}
+                // A newly pasted key with a blank passphrase drops the
+                // stored one (buildSshRequest sends "").
+                hasStored={stored.passphrase && !formData.passphrase_cleared && !formData.private_key.trim()}
                 onClear={() => setFormData({ ...formData, passphrase_cleared: true })}
                 placeholder="Only for an encrypted key"
                 storedPlaceholder="Stored passphrase (leave blank to keep)"

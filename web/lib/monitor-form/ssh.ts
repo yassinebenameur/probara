@@ -46,13 +46,11 @@ export function storedSshSecrets(monitor?: Monitor): SshStoredSecrets {
 export function initialSshFormState(monitor?: Monitor, initialData?: CreateMonitorRequest) {
   const cfg = sshSourceConfig(monitor, initialData);
   const stored = storedSshSecrets(monitor);
-  // A clone carries no secrets, but its username still says it logged in;
-  // keep the method so the operator only re-enters the secret.
-  const credential_mode: SshCredentialMode = stored.privateKey
-    ? 'key'
-    : stored.password || cfg?.username
-      ? 'password'
-      : 'none';
+  // A clone carries no secrets, only their keys ("" — buildClonedConfig),
+  // so the method still shows and the operator only re-enters the secret.
+  const hasKey = stored.privateKey || cfg?.private_key !== undefined;
+  const hasPassword = stored.password || cfg?.password !== undefined;
+  const credential_mode: SshCredentialMode = hasKey ? 'key' : hasPassword || cfg?.username ? 'password' : 'none';
   return {
     ...initialScheduledFormFields(monitor, initialData),
     host: cfg?.host ?? '',
@@ -82,11 +80,49 @@ export function normalizeSshFingerprint(value: string): string {
   return /^sha256:/i.test(v) ? `SHA256:${v.slice(7)}` : `SHA256:${v}`;
 }
 
-/** The host key the newest result recorded, for the "pin current host key" action. */
-export function latestObservedSshHostKey(results: CheckResult[]): string | undefined {
+/** A host key a check recorded, with where and when it was seen. */
+export interface SshHostKeyObservation {
+  key: string;
+  keyType?: string;
+  checkedAt: string;
+  /** The location's name; absent = the default fleet. */
+  locationName?: string;
+  /** The check failed (a "host key changed" failure records the new key too). */
+  failed: boolean;
+}
+
+/**
+ * The host key the newest result recorded, for the "pin current host key"
+ * action. Results arrive newest first, from every location; the caller shows
+ * when and where the key was seen, so the operator knows what is pinned.
+ */
+export function latestObservedSshHostKey(results: CheckResult[]): SshHostKeyObservation | undefined {
   for (const result of results) {
-    const key = (result.metrics_data as SSHMetricsEnvelope | undefined)?.ssh?.host_key_sha256;
-    if (key) return key;
+    const ssh = (result.metrics_data as SSHMetricsEnvelope | undefined)?.ssh;
+    if (ssh?.host_key_sha256) {
+      return {
+        key: ssh.host_key_sha256,
+        keyType: ssh.host_key_type,
+        checkedAt: result.created_at,
+        locationName: result.location_id ? result.location_name || result.location_id : undefined,
+        failed: result.status !== 'success',
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Why the pin action is unavailable, or undefined when it can run: the
+ * recorded results are about the saved host and port, so an edit of either
+ * must be saved (and checked) before its key can be pinned.
+ */
+export function sshPinUnavailableReason(form: SshFormState, monitor?: Monitor): string | undefined {
+  if (!monitor || monitor.type !== 'ssh') return 'Save the monitor first; the first check records the key';
+  const saved = monitor.config as SSHMonitorConfig;
+  const savedPort = saved.port || SSH_DEFAULT_PORT;
+  if (form.host.trim() !== (saved.host ?? '').trim() || form.port !== savedPort) {
+    return 'Host or port changed: save first, so a check sees the new server before its key is pinned';
   }
   return undefined;
 }
@@ -139,7 +175,9 @@ export function buildSshRequest(form: SshFormState, stored: SshStoredSecrets): C
     if (key) config.private_key = key;
     else if (stored.privateKey) config.private_key = MASKED_SECRET;
     if (form.private_key_passphrase) config.private_key_passphrase = form.private_key_passphrase;
-    else if (stored.passphrase) config.private_key_passphrase = form.passphrase_cleared ? '' : MASKED_SECRET;
+    // A new key with a blank passphrase is an unencrypted key: keeping the
+    // stored passphrase would pair it with a key it does not belong to.
+    else if (stored.passphrase) config.private_key_passphrase = form.passphrase_cleared || key ? '' : MASKED_SECRET;
   } else {
     if (stored.privateKey) config.private_key = '';
     if (stored.passphrase) config.private_key_passphrase = '';

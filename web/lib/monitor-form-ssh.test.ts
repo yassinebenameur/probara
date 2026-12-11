@@ -8,6 +8,7 @@ import {
   latestObservedSshHostKey,
   normalizeSshFingerprint,
   sshFormErrors,
+  sshPinUnavailableReason,
   storedSshSecrets,
 } from './monitor-form/ssh';
 import {
@@ -176,15 +177,30 @@ test('ssh: edit round trip of a password monitor', () => {
 
 test('ssh: a typed secret replaces the stored one', () => {
   assert.equal((edit(passwordMonitor(), (f) => ({ ...f, password: 'new' })).config as { password?: string }).password, 'new');
-  const rekeyed = edit(keyMonitor(), (f) => ({ ...f, private_key: KEY })).config;
+  const rekeyed = edit(keyMonitor(), (f) => ({ ...f, private_key: KEY, private_key_passphrase: 'new-phrase' })).config;
   assertWire(rekeyed, {
     host: 'bastion.internal',
     port: 2222,
     host_key_sha256: FP,
     username: 'monitor',
     private_key: KEY,
-    private_key_passphrase: '***',
+    private_key_passphrase: 'new-phrase',
   });
+});
+
+test('ssh: a new key pasted with a blank passphrase clears the stored passphrase with ""', () => {
+  // The stored passphrase belonged to the old key; kept, it would be paired
+  // with an unencrypted key it cannot decrypt.
+  assertWire(edit(keyMonitor(), (f) => ({ ...f, private_key: KEY })).config, {
+    host: 'bastion.internal',
+    port: 2222,
+    host_key_sha256: FP,
+    username: 'monitor',
+    private_key: KEY,
+    private_key_passphrase: '',
+  });
+  // Untouched key: the stored passphrase is kept.
+  assert.equal((edit(keyMonitor()).config as { private_key_passphrase?: string }).private_key_passphrase, '***');
 });
 
 test('ssh: "Clear" on the stored passphrase submits ""', () => {
@@ -233,14 +249,22 @@ test('ssh: unpinning sends no host_key_sha256', () => {
 
 // --- clone --------------------------------------------------------------------
 
-test('ssh: a clone keeps host, port, pin and username but never the masked secrets', () => {
+test('ssh: a clone keeps host, port, pin, username and the login method, never the masked secrets', () => {
   const initialData = buildClonedMonitorInitialData(keyMonitor());
-  assertWire(initialData.config, { host: 'bastion.internal', port: 2222, host_key_sha256: FP, username: 'monitor' });
-  // The clone claims no stored secret: the form asks for them again.
+  assertWire(initialData.config, {
+    host: 'bastion.internal',
+    port: 2222,
+    host_key_sha256: FP,
+    username: 'monitor',
+    private_key: '',
+    private_key_passphrase: '',
+  });
+  // A private-key monitor clones into Private key mode, with no stored
+  // secret claimed: the form asks for the key again.
   const form = initialSshFormState(undefined, cloneSource('ssh', initialData.config));
-  assert.equal(form.credential_mode, 'password');
-  assert.deepEqual(sshFormErrors(form, storedSshSecrets()), { password: 'Password is required' });
-  assertWire(buildSshRequest({ ...form, credential_mode: 'key', private_key: KEY }, storedSshSecrets()), {
+  assert.equal(form.credential_mode, 'key');
+  assert.deepEqual(sshFormErrors(form, storedSshSecrets()), { private_key: 'Private key is required' });
+  assertWire(buildSshRequest({ ...form, private_key: KEY }, storedSshSecrets()), {
     name: 'Source (copy)',
     type: 'ssh',
     config: { host: 'bastion.internal', port: 2222, host_key_sha256: FP, username: 'monitor', private_key: KEY },
@@ -248,6 +272,13 @@ test('ssh: a clone keeps host, port, pin and username but never the masked secre
     ...DEFAULT_ALERTING,
     ...CLONED_TAIL,
   });
+});
+
+test('ssh: a password monitor clones into Password mode', () => {
+  const initialData = buildClonedMonitorInitialData(passwordMonitor());
+  const form = initialSshFormState(undefined, cloneSource('ssh', initialData.config));
+  assert.equal(form.credential_mode, 'password');
+  assert.deepEqual(sshFormErrors(form, storedSshSecrets()), { password: 'Password is required' });
 });
 
 test('ssh: a clone source carrying masks never counts as stored secrets', () => {
@@ -258,13 +289,40 @@ test('ssh: a clone source carrying masks never counts as stored secrets', () => 
 
 // --- pin current host key ------------------------------------------------------
 
-test('ssh: the pin action takes the newest recorded host key', () => {
+test('ssh: the pin action takes the newest recorded host key, with when and where it was seen', () => {
   const results = [
-    { metrics_data: undefined },
-    { metrics_data: { ssh: { server_version: 'SSH-2.0-OpenSSH_9.6' } } },
-    { metrics_data: { ssh: { host_key_sha256: FP } } },
-    { metrics_data: { ssh: { host_key_sha256: 'SHA256:older' } } },
+    { status: 'failure', created_at: '2026-12-11T10:03:00Z', metrics_data: undefined },
+    { status: 'success', created_at: '2026-12-11T10:02:00Z', metrics_data: { ssh: { server_version: 'SSH-2.0-OpenSSH_9.6' } } },
+    {
+      status: 'failure',
+      created_at: '2026-12-11T10:01:00Z',
+      location_id: 'loc-par',
+      location_name: 'Paris',
+      metrics_data: { ssh: { host_key_type: 'ssh-ed25519', host_key_sha256: FP } },
+    },
+    { status: 'success', created_at: '2026-12-11T10:00:00Z', metrics_data: { ssh: { host_key_sha256: 'SHA256:older' } } },
   ] as unknown as CheckResult[];
-  assert.equal(latestObservedSshHostKey(results), FP);
+  assert.deepEqual(latestObservedSshHostKey(results), {
+    key: FP,
+    keyType: 'ssh-ed25519',
+    checkedAt: '2026-12-11T10:01:00Z',
+    locationName: 'Paris',
+    failed: true,
+  });
+  const fleet = latestObservedSshHostKey([results[3]]);
+  assert.equal(fleet?.locationName, undefined);
+  assert.equal(fleet?.failed, false);
   assert.equal(latestObservedSshHostKey([]), undefined);
+});
+
+test('ssh: the pin action needs the saved host and port', () => {
+  const monitor = keyMonitor();
+  const form = initialSshFormState(monitor);
+  assert.equal(sshPinUnavailableReason(form, monitor), undefined);
+  assert.match(sshPinUnavailableReason({ ...form, host: 'other.internal' }, monitor) ?? '', /Host or port changed/);
+  assert.match(sshPinUnavailableReason({ ...form, port: 22 }, monitor) ?? '', /Host or port changed/);
+  assert.match(sshPinUnavailableReason(initialSshFormState()) ?? '', /Save the monitor first/);
+  // An unset stored port is 22.
+  const portless = storedMonitor('ssh', { host: 'b' } as MonitorConfig);
+  assert.equal(sshPinUnavailableReason(initialSshFormState(portless), portless), undefined);
 });

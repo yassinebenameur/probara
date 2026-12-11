@@ -95,11 +95,12 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
     case 'ssh': {
       // Host, port, pinned host key and username carry over; the password,
       // private key and passphrase only ever come back masked, so the clone
-      // re-enters them.
+      // re-enters them. A stored secret stays as "" (not deleted), so the
+      // form opens on the source's login method and asks for that secret.
       const cfg = cloneObject((monitor.config as SSHMonitorConfig | undefined) || { host: '' });
-      delete cfg.password;
-      delete cfg.private_key;
-      delete cfg.private_key_passphrase;
+      for (const field of ['password', 'private_key', 'private_key_passphrase'] as const) {
+        if (cfg[field] !== undefined) cfg[field] = '';
+      }
       return cfg;
     }
     case 'prometheus':
