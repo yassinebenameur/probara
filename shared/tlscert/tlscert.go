@@ -2,7 +2,8 @@
 // check_results.metrics_data and, more importantly, WHERE in metrics_data it
 // lives. A check that completes a TLS handshake writes an Info under its own
 // envelope key: {"http": {"tls": …}} for http, {"sip": {"tls": …}} for sip,
-// {"tcp": {"tls": …}} for TLS-wrapped TCP.
+// {"tcp": {"tls": …}} for TLS-wrapped TCP, and likewise for grpc, websocket
+// and the database/broker types (MetricsPaths).
 //
 // A snapshot also carries the earliest expiry of the presented chain
 // (chain_not_after, chain_min_days, chain_expiring_subject): the leaf and the
@@ -21,8 +22,10 @@ package tlscert
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -56,6 +59,10 @@ type Info struct {
 	// ChainExpiringSubject is the subject of the certificate ChainNotAfter
 	// belongs to: Subject when it is the leaf, an intermediate's otherwise.
 	ChainExpiringSubject string `json:"chain_expiring_subject,omitempty"`
+	// FingerprintSHA256 is the lowercase hex SHA-256 of the leaf's DER: the
+	// certificate's identity in the inventory (shared/certinventory).
+	// Snapshots from workers that predate it carry none.
+	FingerprintSHA256 string `json:"fingerprint_sha256,omitempty"`
 }
 
 // Expiry is the expiry readers act on (the tls_expiry alert, the status
@@ -95,19 +102,21 @@ func FromConnectionState(cs tls.ConnectionState, serverName string, now time.Tim
 	}
 	leaf := cs.PeerCertificates[0]
 	days := int(leaf.NotAfter.Sub(now).Hours() / 24)
+	fingerprint := sha256.Sum256(leaf.Raw)
 	info := &Info{
-		Version:          tls.VersionName(cs.Version),
-		CipherSuite:      tls.CipherSuiteName(cs.CipherSuite),
-		ServerName:       serverName,
-		NotBefore:        leaf.NotBefore.UTC().Format(time.RFC3339),
-		NotAfter:         leaf.NotAfter.UTC().Format(time.RFC3339),
-		DaysUntilExpiry:  &days,
-		Subject:          leaf.Subject.String(),
-		Issuer:           leaf.Issuer.String(),
-		SerialNumber:     leaf.SerialNumber.String(),
-		DNSNames:         leaf.DNSNames,
-		VerifiedChains:   len(cs.VerifiedChains),
-		PeerCertificates: len(cs.PeerCertificates),
+		Version:           tls.VersionName(cs.Version),
+		CipherSuite:       tls.CipherSuiteName(cs.CipherSuite),
+		ServerName:        serverName,
+		NotBefore:         leaf.NotBefore.UTC().Format(time.RFC3339),
+		NotAfter:          leaf.NotAfter.UTC().Format(time.RFC3339),
+		DaysUntilExpiry:   &days,
+		Subject:           leaf.Subject.String(),
+		Issuer:            leaf.Issuer.String(),
+		SerialNumber:      leaf.SerialNumber.String(),
+		DNSNames:          leaf.DNSNames,
+		VerifiedChains:    len(cs.VerifiedChains),
+		PeerCertificates:  len(cs.PeerCertificates),
+		FingerprintSHA256: hex.EncodeToString(fingerprint[:]),
 	}
 	for _, ip := range leaf.IPAddresses {
 		info.IPAddresses = append(info.IPAddresses, ip.String())
@@ -218,10 +227,20 @@ func isSelfSigned(c *x509.Certificate) bool {
 // precedence order: the first path holding a JSON object wins. A row only
 // ever carries one envelope today; the order matters for the pin test's
 // "both" fixture and keeps the two readers deterministic.
+//
+// It is also what the certificate inventory covers (shared/certinventory
+// reads every result through Extract), so a type appended here shows up
+// there with no other change.
 var MetricsPaths = [][]string{
 	{"http", "tls"},
 	{"sip", "tls"},
 	{"tcp", "tls"},
+	{"grpc", "tls"},
+	{"websocket", "tls"},
+	{"postgres", "tls"},
+	{"mysql", "tls"},
+	{"mongodb", "tls"},
+	{"rabbitmq", "tls"},
 }
 
 // SQLExpr returns a jsonb expression selecting the certificate object of the

@@ -1,16 +1,18 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { DetailRow } from '@/components/monitors/MonitorFactsCard';
 import CopyableTarget from '@/components/ui/CopyableTarget';
 import InfoTip from '@/components/ui/InfoTip';
+import { FOCUS_RING } from '@/components/ui/focus';
 import { serverFacts } from '@/lib/monitor-server-facts';
 import { latestSIPMetrics, sipFacts, sipMediaOutdatedWorkersHint } from '@/lib/sip-metrics';
 import type { CheckResult, Monitor, SIPMonitorConfig } from '@/lib/types';
 
 // Type-specific facts for the sidebar's Server panel: what the database or
-// broker reported about itself, the TCP TLS version, the certificate of an
-// HTTPS or TLS-wrapped TCP check, a ping's loss and round trip, what the SIP
+// broker reported about itself, the TCP TLS version, the certificate a check
+// saw (linking to the inventory), a ping's loss and round trip, what the SIP
 // server answered. All but the SIP ones are lib/monitor-server-facts.ts, the
 // SIP ones lib/sip-metrics.ts. Interval and timeout
 // live in the page header. Empty when the type has nothing to add, so the
@@ -20,7 +22,13 @@ export function serverFactRows(monitor: Monitor, results: CheckResult[]): ReactN
   for (const fact of serverFacts(monitor, results)) {
     rows.push(
       <DetailRow key={fact.key} label={fact.label} tone={fact.tone}>
-        {fact.value}
+        {fact.href ? (
+          <Link href={fact.href} className={`rounded-sm underline decoration-current/40 underline-offset-2 hover:text-cyan-300 ${FOCUS_RING}`}>
+            {fact.value}
+          </Link>
+        ) : (
+          fact.value
+        )}
       </DetailRow>
     );
   }

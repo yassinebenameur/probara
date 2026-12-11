@@ -499,6 +499,39 @@ export const MONITORS_PAGE: DocPage = {
       ],
     },
     {
+      id: "inventory",
+      title: "Certificate and domain inventory",
+      intro:
+        "The **Certificates** page lists every TLS certificate and domain registration the workspace's monitors observe, soonest expiry first. It is built only from what checks already record: it never probes anything itself.",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Monitors", "What reaches the inventory"],
+          rows: [
+            ["HTTP (`https://`), SIP with `transport: tls`, TCP with `use_tls`", "The server's certificate, from every check. These are also the types whose `tls_min_days_valid` opens a `tls_expiry` alert"],
+            ["gRPC with TLS, WebSocket (`wss://`), PostgreSQL, MySQL, MongoDB and RabbitMQ over TLS", "The server's certificate, from every check that completed the TLS handshake. Inventory and display only: these types have no `tls_min_days_valid` and no `tls_expiry` alert. A status page also shows its days left, as for the types above"],
+            ["Redis", "No certificate"],
+            ["Domain", "The registration (**Domains** tab)"],
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "A certificate is identified by the SHA-256 fingerprint of the server's own certificate (`fingerprint_sha256`, which every recorded TLS snapshot now carries). A result from a worker that predates fingerprints is identified by issuer and serial number instead, until a newer worker sees the same certificate and the entry takes its fingerprint. Rows appear as checks run, scheduled or **Run now**; **Test configuration** results are never stored, so they never appear. On upgrade, each HTTPS, SIP-over-TLS and TLS-wrapped TCP monitor's newest certificate of the last 24 hours and each domain monitor's newest registration are filled in; the other types recorded no certificate before, so theirs appear with their first check after the upgrade.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "Expiry and days left are the chain's earliest, as the `tls_expiry` alert reads them, and a certificate reads as a warning inside the largest `tls_min_days_valid` among the monitors that see it (30 days when none sets one). Each location's latest certificate counts as in use, so a monitor whose locations see different certificates, behind a CDN or during a rollout, lists each one as \"seen by N locations\". When a monitor's certificate replaces another, the entry shows **changed** with the previous certificate's issuer and expiry, and the detail view lists the monitor's history. Changes are shown, never alerted. Each monitor keeps its 20 most recently seen certificates, those in use always; a sighting refreshes an entry's last-seen time at most every 5 minutes.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "The **Domains** tab shows each domain monitor's registration as its last lookup recorded it: registrar, expiry and days left (a warning inside the monitor's `min_days_valid`), and a **renewed** marker with the previous date once a later lookup finds a later expiry. An undetermined expiry reads **expiry unknown** with the reason. Inventory rows are deleted with their monitor and their workspace. The same data is available through the [inventory API](/docs/api/#inventory) and the MCP tools `list_certificate_inventory`, `get_monitor_certificate_history` and `list_domain_inventory`.",
+        },
+      ],
+    },
+    {
       id: "data-services",
       title: "Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ",
       intro:

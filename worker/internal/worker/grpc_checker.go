@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -14,9 +15,16 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 
 	"github.com/yassinebenameur/probara/shared/models"
+	"github.com/yassinebenameur/probara/shared/tlscert"
 )
+
+// grpcRootCAs is the trust store a TLS dial verifies against: nil (the
+// system roots) in production. A test seam: gRPC monitors have no CA or
+// skip-verify setting, so a test server's certificate is trusted here.
+var grpcRootCAs *x509.CertPool
 
 // GRPCChecker implements Checker for gRPC health monitors.
 type GRPCChecker struct {
@@ -43,6 +51,9 @@ type grpcMetrics struct {
 	Service       string `json:"service,omitempty"`
 	UseTLS        bool   `json:"use_tls"`
 	ServingStatus string `json:"serving_status,omitempty"`
+	// TLS is the server certificate of a TLS connection (shared/tlscert owns
+	// where readers find it: grpc.tls).
+	TLS *tlscert.Info `json:"tls,omitempty"`
 }
 
 // Check performs a gRPC health check.
@@ -82,7 +93,7 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 
 	dialOptions := []grpc.DialOption{grpc.WithBlock()}
 	if useTLS {
-		tlsCfg := &tls.Config{}
+		tlsCfg := &tls.Config{RootCAs: grpcRootCAs}
 		if host != "" {
 			tlsCfg.ServerName = host
 		}
@@ -110,7 +121,9 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 	defer conn.Close()
 
 	client := healthpb.NewHealthClient(conn)
-	resp, err := client.Check(grpcOutgoingMetadata(checkCtx, config), &healthpb.HealthCheckRequest{Service: service})
+	// The peer of the RPC carries the TLS handshake of its connection.
+	var rpcPeer peer.Peer
+	resp, err := client.Check(grpcOutgoingMetadata(checkCtx, config), &healthpb.HealthCheckRequest{Service: service}, grpc.Peer(&rpcPeer))
 	latencyMs = time.Since(startTime).Milliseconds()
 	if err != nil {
 		errMsg := fmt.Sprintf("%s: %v", grpcErrorReason(err), err)
@@ -129,6 +142,7 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 		Service:       service,
 		UseTLS:        useTLS,
 		ServingStatus: servingStatus,
+		TLS:           grpcPeerCertificate(&rpcPeer, host),
 	}})
 
 	if resp.GetStatus() != healthpb.HealthCheckResponse_SERVING {
@@ -146,6 +160,19 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 		LatencyMs:   &latencyMs,
 		MetricsData: metricsJSON,
 	}
+}
+
+// grpcPeerCertificate snapshots the certificate of a TLS peer; nil for a
+// plaintext connection.
+func grpcPeerCertificate(p *peer.Peer, host string) *tlscert.Info {
+	if p == nil {
+		return nil
+	}
+	info, ok := p.AuthInfo.(credentials.TLSInfo)
+	if !ok {
+		return nil
+	}
+	return certInfo(info.State, host)
 }
 
 // grpcOutgoingMetadata attaches the configured metadata to the health RPC.

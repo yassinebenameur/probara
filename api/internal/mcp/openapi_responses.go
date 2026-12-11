@@ -14,6 +14,7 @@ import (
 	"github.com/yassinebenameur/probara/api/internal/services/metricsquery"
 	"github.com/yassinebenameur/probara/api/internal/services/notificationsettings"
 	"github.com/yassinebenameur/probara/api/internal/services/results"
+	"github.com/yassinebenameur/probara/shared/certinventory"
 	sharedmodels "github.com/yassinebenameur/probara/shared/models"
 	"github.com/yassinebenameur/probara/shared/notifications/deliverylog"
 	"github.com/yassinebenameur/probara/shared/notifications/plugin"
@@ -171,6 +172,11 @@ var successResponses = map[string]successResponse{
 	"bulk_unsnooze_alerts":      ok[alertservice.BulkResult](),
 	"label_alert_triage":        ok[models.AILabel](),
 	"list_alert_deliveries":     ok[deliverylog.Page](),
+
+	// Certificate and domain inventory
+	"list_certificate_inventory":      ok[certinventory.CertificatePage](),
+	"get_monitor_certificate_history": ok[certinventory.CertificateHistory](),
+	"list_domain_inventory":           ok[certinventory.DomainPage](),
 
 	// Incidents
 	"list_incidents":                      ok[models.IncidentListResponse](),

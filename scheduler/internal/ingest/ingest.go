@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 
+	"github.com/yassinebenameur/probara/shared/certinventory"
 	"github.com/yassinebenameur/probara/shared/config"
 	"github.com/yassinebenameur/probara/shared/db"
 	"github.com/yassinebenameur/probara/shared/locationauth"
@@ -34,6 +35,10 @@ import (
 const (
 	checkResultStreamMaxAge = 24 * time.Hour
 	consumerRestartBackoff  = 2 * time.Second
+	// inventoryWriteTimeout bounds the certificate/domain inventory write
+	// after a result persisted: it runs before the ack, so a slow database
+	// must not hold the result much longer than its own persist did.
+	inventoryWriteTimeout = 2 * time.Second
 )
 
 // statusPublisher is the minimal publishing surface the ingest needs. It is
@@ -62,6 +67,11 @@ type Ingest struct {
 	duplicates      prometheus.Counter
 	meshIngested    prometheus.Counter
 	abandoned       *prometheus.CounterVec
+	inventoryErrors prometheus.Counter
+
+	// observeInventory records a persisted result in the certificate and
+	// domain inventory (certinventory.Observe; a test seam).
+	observeInventory func(ctx context.Context, db certinventory.DB, obs certinventory.Observation) error
 }
 
 // New creates the ingest component. statusPub may be nil (status page updates
@@ -77,6 +87,7 @@ func New(cfg *config.SchedulerConfig, log *logger.Logger, metricsRegistry *metri
 		ctx:              ctx,
 		cancel:           cancel,
 		secretsEncryptor: secrets.NoOpEncryptor{},
+		observeInventory: certinventory.Observe,
 	}
 	if statusPub != nil {
 		i.status = statusPub
@@ -109,6 +120,12 @@ func New(cfg *config.SchedulerConfig, log *logger.Logger, metricsRegistry *metri
 		"Check results terminated unprocessed after their retry budget, by reason (platform, credential)",
 		[]string{"reason"},
 	)
+	inventoryCounter := metricsRegistry.NewCounter(
+		"result_inventory_errors_total",
+		"Check results whose certificate/domain inventory write failed (the result itself was persisted)",
+		[]string{},
+	)
+	i.inventoryErrors = inventoryCounter.With(prometheus.Labels{})
 
 	return i
 }
@@ -438,6 +455,7 @@ func (i *Ingest) handleMessage(ctx context.Context, msg *queue.Message) error {
 	}
 
 	i.resultsIngested.With(prometheus.Labels{"status": m.Status}).Inc()
+	i.recordInventory(ctx, logEntry, m, result)
 
 	// Only state transitions are published; per-result events flooded the
 	// status-page service (and connected browsers) with no visible change.
@@ -445,6 +463,31 @@ func (i *Ingest) handleMessage(ctx context.Context, msg *queue.Message) error {
 		i.publishStatusUpdate(m.MonitorID, m.TenantID, "state_change")
 	}
 	return nil
+}
+
+// recordInventory adds a persisted monitor result's certificate and domain
+// registration to the inventory (shared/certinventory). Only observations of
+// the target count: platform rows (expired jobs) observed nothing, and config
+// tests (POST /monitors/test) never reach the ingest. A run-now result is a
+// real check of the saved monitor and counts. The write is best effort: an
+// error is logged and counted, never returned, so it can neither fail nor
+// redeliver the result.
+func (i *Ingest) recordInventory(ctx context.Context, logEntry *logrus.Entry, m models.CheckResultMessage, ids monitorResult) {
+	if m.ResultSource != string(models.ResultSourceMonitor) || len(m.MetricsData) == 0 || i.observeInventory == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, inventoryWriteTimeout)
+	defer cancel()
+	err := i.observeInventory(ctx, i.db, certinventory.Observation{
+		TenantID:    ids.TenantID,
+		MonitorID:   ids.MonitorID,
+		LocationID:  ids.LocationID,
+		MetricsData: m.MetricsData,
+	})
+	if err != nil {
+		i.inventoryErrors.Inc()
+		logEntry.WithError(err).Warn("Failed to record the result in the certificate inventory")
+	}
 }
 
 // retryOrGiveUp answers a message that failed for a reason not its own: a

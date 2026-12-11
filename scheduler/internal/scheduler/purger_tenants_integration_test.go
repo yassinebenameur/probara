@@ -375,6 +375,8 @@ INSERT INTO monitor_downtime_open (tenant_id, monitor_id, started_at, last_seen_
 INSERT INTO monitor_state_intervals (tenant_id, monitor_id, state, reason, started_at) VALUES ('{T}', '{M1}', 'up', 'created', NOW());
 INSERT INTO monitor_config_versions (tenant_id, monitor_id, version, snapshot, actor_type, source) VALUES ('{T}', '{M1}', 1, '{}'::jsonb, 'system', 'system');
 INSERT INTO rollup_dirty (monitor_id, bucket_hour) VALUES ('{M1}', date_trunc('hour', NOW()));
+INSERT INTO monitor_certificates (tenant_id, monitor_id, fingerprint, last_seen_location_id, current_locations) VALUES ('{T}', '{M1}', 'fp-{X}', '{L1}', ARRAY['{L1}'::uuid]);
+INSERT INTO monitor_domain_registrations (tenant_id, monitor_id, domain) VALUES ('{T}', '{M2}', 'example.com');
 INSERT INTO metric_series (tenant_id, monitor_id, metric_name, metric_type, attr_hash) VALUES ('{T}', '{M1}', 'cpu', 'gauge', '\x01'::bytea);
 INSERT INTO metric_samples (series_id, ts, value)
 	SELECT s.id, NOW() - make_interval(secs => g), 1 FROM metric_series s, generate_series(1, 4) g WHERE s.monitor_id = '{M1}';

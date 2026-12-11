@@ -237,13 +237,26 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   stored value", offered only for optional secret fields.
 - **Certificate location in `metrics_data`**: `shared/tlscert` owns the
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
-  sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`). The alerter's `tls_expiry`
-  reads through `SQLExpr`, the status page and AI evidence through
-  `Extract`; `TestSQLExprMatchesExtract` pins the pair. A new TLS-capable
-  type adds its path there, never a hard-coded `#> '{x,tls}'`. The expiry
+  sits (`MetricsPaths`: `http`, `sip`, `tcp`, `grpc`, `websocket`,
+  `postgres`, `mysql`, `mongodb`, `rabbitmq` `.tls`; `TestMetricsPathsPinned`).
+  The alerter's `tls_expiry` reads through `SQLExpr` (only types with
+  `tls_min_days_valid` ever alert), the status page, AI evidence and the
+  inventory through `Extract`; `TestSQLExprMatchesExtract` pins the pair. A
+  new TLS-capable type adds its path there, never a hard-coded
+  `#> '{x,tls}'`; drivers that hide the connection record it through the
+  worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.
+- **Certificate and domain inventory** (`monitor_certificates`,
+  `monitor_domain_registrations`) is written only by the ingest, through
+  `shared/certinventory.Observe` (monitor results only, best effort: an
+  error is logged and counted, never fails the result); the API's
+  `/inventory/*` handlers only read it through the same package. Coverage
+  follows `tlscert.MetricsPaths` and `domainexpiry`, never a type list.
+  Identity is `fingerprint_sha256`, else `DerivedFingerprint` (issuer +
+  serial, mirrored in migration 000125's backfill and pinned by
+  `TestCertificateInventoryMigrationUpDownUp`).
 - **Domain registration snapshot**: `shared/domainexpiry` owns the domain
   check's `metrics_data.domain` (`Info`, `MetricsPaths`, `SQLExpr`/
   `ExpiresAtSQL`/`UnknownReasonSQL`, `Extract`; its own

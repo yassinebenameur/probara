@@ -4,9 +4,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"math/big"
 	"net"
@@ -39,7 +41,56 @@ var pinFixtures = []struct {
 	{name: "top-level null", raw: `null`},
 	{name: "empty object", raw: `{}`},
 	{name: "tcp only", raw: `{"tcp":{"host":"mail.example.com","port":465,"use_tls":true,"tls":{"not_after":"2027-03-01T00:00:00Z","days_until_expiry":90,"chain_not_after":"2026-12-01T00:00:00Z","chain_min_days":20,"chain_expiring_subject":"CN=Test R3"}}}`, want: "tcp"},
-	{name: "unrelated envelope", raw: `{"websocket":{"tls":{"days_until_expiry":3}}}`},
+	{name: "unrelated envelope", raw: `{"dns":{"tls":{"days_until_expiry":3}}}`},
+	{name: "grpc only", raw: `{"grpc":{"use_tls":true,"tls":{"not_after":"2027-04-01T00:00:00Z","fingerprint_sha256":"aa"}}}`, want: "grpc"},
+	{name: "websocket only", raw: `{"websocket":{"tls_version":"TLS 1.3","tls":{"days_until_expiry":3}}}`, want: "websocket"},
+	{name: "postgres only", raw: `{"postgres":{"server_version":"16.4","tls":{"days_until_expiry":4}}}`, want: "postgres"},
+	{name: "mysql only", raw: `{"mysql":{"tls":{"days_until_expiry":5}}}`, want: "mysql"},
+	{name: "mongodb only", raw: `{"mongodb":{"role":"primary","tls":{"days_until_expiry":6}}}`, want: "mongodb"},
+	{name: "rabbitmq only", raw: `{"rabbitmq":{"product":"RabbitMQ","tls":{"days_until_expiry":7}}}`, want: "rabbitmq"},
+	{name: "redis is not a path", raw: `{"redis":{"tls":{"days_until_expiry":8}}}`},
+}
+
+// TestMetricsPathsPinned names every path in order. A new TLS-capable type
+// appends its path here and in MetricsPaths together; the inventory, the
+// alerter, the status page and AI evidence all follow it.
+func TestMetricsPathsPinned(t *testing.T) {
+	want := []string{"http.tls", "sip.tls", "tcp.tls", "grpc.tls", "websocket.tls", "postgres.tls", "mysql.tls", "mongodb.tls", "rabbitmq.tls"}
+	var got []string
+	for _, path := range MetricsPaths {
+		got = append(got, strings.Join(path, "."))
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("MetricsPaths = %v, want %v", got, want)
+	}
+}
+
+// The fingerprint is the hex SHA-256 of the leaf's DER, the value openssl
+// x509 -fingerprint -sha256 prints (without colons, lower case).
+func TestFromConnectionStateFingerprint(t *testing.T) {
+	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
+	cert := selfSignedCert(t, now.Add(-time.Hour), now.Add(10*24*time.Hour))
+	other := selfSignedCert(t, now.Add(-time.Hour), now.Add(10*24*time.Hour))
+
+	info := FromConnectionState(tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}, "", now)
+	sum := sha256.Sum256(cert.Raw)
+	if want := hex.EncodeToString(sum[:]); info.FingerprintSHA256 != want {
+		t.Fatalf("fingerprint_sha256 = %q, want %q", info.FingerprintSHA256, want)
+	}
+	if len(info.FingerprintSHA256) != 64 || strings.ToLower(info.FingerprintSHA256) != info.FingerprintSHA256 {
+		t.Fatalf("fingerprint_sha256 %q is not 64 lowercase hex characters", info.FingerprintSHA256)
+	}
+	// Same subject, serial and validity, another key: another identity.
+	if again := FromConnectionState(tls.ConnectionState{PeerCertificates: []*x509.Certificate{other}}, "", now); again.FingerprintSHA256 == info.FingerprintSHA256 {
+		t.Fatal("two different certificates share a fingerprint")
+	}
+	raw, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"fingerprint_sha256":"`+info.FingerprintSHA256+`"`) {
+		t.Fatalf("marshalled Info lacks fingerprint_sha256: %s", raw)
+	}
 }
 
 // expiryFixtures are certificate objects both Expiry readers must agree on

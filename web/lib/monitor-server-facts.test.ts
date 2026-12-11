@@ -128,6 +128,7 @@ test('serverFacts: the certificate row names an intermediate that expires first,
       label: 'Certificate',
       value: `intermediate CN=Example CA 2 expires in 9 days (${formatDate('2026-11-25T00:00:00Z')})`,
       tone: 'warning',
+      href: '/certificates?q=m1',
     },
   ]);
 
@@ -137,8 +138,31 @@ test('serverFacts: the certificate row names an intermediate that expires first,
     result('b', { http: { tls: { subject: 'CN=a.example', not_after: '2027-06-01T00:00:00Z', days_until_expiry: 200 } } }),
   ]);
   assert.deepEqual(http, [
-    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined },
+    { key: 'certificate', label: 'Certificate', value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`, tone: undefined, href: '/certificates?q=m1' },
   ]);
+});
+
+test('serverFacts: any type that records a certificate shows it, with its fingerprint', () => {
+  const tls = { subject: 'CN=db.example', not_after: '2027-06-01T00:00:00Z', days_until_expiry: 200, fingerprint_sha256: 'ab01' };
+  const certificate = {
+    key: 'certificate',
+    label: 'Certificate',
+    value: `expires in 200 days (${formatDate('2027-06-01T00:00:00Z')})`,
+    tone: undefined,
+    href: '/certificates?q=m1',
+  };
+  const fingerprint = { key: 'fingerprint', label: 'SHA-256', value: 'AB:01' };
+  assert.deepEqual(serverFacts(monitor('postgres'), [result('a', { postgres: { product: 'PostgreSQL', tls } })]), [
+    { key: 'server', label: 'Version', value: 'PostgreSQL' },
+    certificate,
+    fingerprint,
+  ]);
+  assert.deepEqual(serverFacts(monitor('grpc'), [result('a', { grpc: {} }), result('b', { grpc: { tls } })]), [certificate, fingerprint]);
+  // Expired warns even without a tls_expiry window.
+  const expired = serverFacts(monitor('websocket'), [result('a', { websocket: { tls: { ...tls, days_until_expiry: -2 } } })]);
+  assert.equal(expired[0].tone, 'warning');
+  // SIP's certificate is lib/sip-metrics.ts'.
+  assert.deepEqual(serverFacts(monitor('sip'), [result('a', { sip: { tls } })]), []);
 });
 
 test('serverFacts: a ping reports loss, round trip and a shortened echo gap', () => {

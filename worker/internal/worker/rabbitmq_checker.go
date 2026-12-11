@@ -100,6 +100,11 @@ func (c *RabbitMQChecker) Check(ctx context.Context, configRaw json.RawMessage, 
 	defer conn.Close()
 
 	metrics := &dbMetrics{}
+	if tlsCfg != nil {
+		// amqps: the connection keeps its handshake (nil without a peer
+		// certificate).
+		metrics.TLS = certInfo(conn.ConnectionState(), parsedURI.Host)
+	}
 	if v, ok := conn.Properties["version"].(string); ok {
 		metrics.ServerVersion = v
 	}
