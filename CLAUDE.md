@@ -240,11 +240,12 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   sits (`MetricsPaths`: `http`, `sip`, `tcp`, `grpc`, `websocket`,
   `postgres`, `mysql`, `mongodb`, `rabbitmq`, `smtp`, `imap`, `pop3`,
   `mssql` `.tls`; `TestMetricsPathsPinned`).
-  The alerter's `tls_expiry` reads through `SQLExpr` and alerts for any
-  monitor whose config carries `tls_min_days_valid`, so a type that records
-  a certificate but has no expiry alert must refuse the field in its API
-  validator (`rejectTLSExpiryThreshold`;
-  `TestTLSExpiryThresholdOnlyWhereSupported` walks `tlscert.Types()`). The
+  The alerter's `tls_expiry` reads through `SQLExpr` and alerts only for
+  `tlscert.ExpiryAlertTypes` (its selection is built from the list); the
+  API refuses `tls_min_days_valid` on `Types()` minus that list, for every
+  type, in `ValidatorRegistry.Validate` (`rejectTLSExpiryThreshold`;
+  `TestTLSExpiryThresholdOnlyWhereSupported`). Migration 000127 stripped the
+  key from stored configs of those types. The
   status page and AI evidence read through `Extract`, the inventory through
   `ExtractTop`; `TestSQLExprMatchesExtract` pins the pair. A
   new TLS-capable type adds its path there, never a hard-coded
@@ -262,7 +263,12 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   Identity is `fingerprint_sha256`, else `DerivedFingerprint` (issuer +
   serial). "In use" is decided at read time (`liveCertificatesCTE`: fresh
   within `InUseSinceSQL`, at a location in `AssignedLocationsSQL`), never by
-  the stored pointers alone. A migration that creates a table referencing
+  the stored pointers alone; reference that CTE once per query (a second
+  reference materialises it and goes quadratic — `withPrevious` does the
+  self-join in Go). The stored chain follows `keepStoredChainSQL` (the
+  package doc). The monitor's locations come from
+  `monitorstate.SelectedLocationJoinSQL`, the scheduler's dispatch rule
+  (`TestSelectedLocationsMatchDispatch`). A migration that creates a table referencing
   `monitors` stays DDL only (000125, `TestCertificateInventoryMigrationHasNoDML`):
   DML in the same transaction deadlocks with the ingest; backfill in a
   migration of its own (000126).

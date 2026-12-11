@@ -72,6 +72,25 @@ func TestMetricsPathsPinned(t *testing.T) {
 	}
 }
 
+// Only a type that records a certificate can alert on it; adding a type to
+// ExpiryAlertTypes is a product decision, so the set is spelled out.
+func TestExpiryAlertTypesAreCertificateTypes(t *testing.T) {
+	for _, typ := range ExpiryAlertTypes {
+		if !RecordsCertificate(typ) {
+			t.Errorf("ExpiryAlertTypes has %q, which is not in Types() %v", typ, Types())
+		}
+		if !AlertsOnExpiry(typ) {
+			t.Errorf("AlertsOnExpiry(%q) = false", typ)
+		}
+	}
+	if got, want := strings.Join(ExpiryAlertTypes, ","), "http,sip,tcp,smtp,imap,pop3"; got != want {
+		t.Fatalf("ExpiryAlertTypes = %s, want %s", got, want)
+	}
+	if AlertsOnExpiry("mysql") || RecordsCertificate("redis") {
+		t.Fatal("mysql must not alert, redis records no certificate")
+	}
+}
+
 // The fingerprint is the hex SHA-256 of the leaf's DER, the value openssl
 // x509 -fingerprint -sha256 prints (without colons, lower case).
 func TestFromConnectionStateFingerprint(t *testing.T) {

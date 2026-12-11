@@ -83,7 +83,8 @@ func (a *Alerter) evaluateTLSExpiry(ctx context.Context) error {
 	return a.resolveOrphanTLSExpiryAlerts(ctx, monitorIDs)
 }
 
-// loadTLSExpiryConfigs returns one config per enabled monitor whose
+// loadTLSExpiryConfigs returns one config per enabled monitor of a type
+// that alerts on its certificate (tlscert.ExpiryAlertTypes) whose
 // monitors.config carries a tls_min_days_valid threshold. Monitors in an
 // active maintenance window are excluded so planned work stays quiet.
 func (a *Alerter) loadTLSExpiryConfigs(ctx context.Context) ([]tlsExpiryConfig, error) {
@@ -92,9 +93,10 @@ func (a *Alerter) loadTLSExpiryConfigs(ctx context.Context) ([]tlsExpiryConfig, 
 		FROM monitors m
 		WHERE m.enabled = TRUE AND m.deleted_at IS NULL
 		  AND `+tenancy.LiveTenantSQL("m.tenant_id")+`
+		  AND m.type = ANY($1)
 		  AND m.config ? 'tls_min_days_valid'
 		  AND NOT `+maintenance.InMaintenancePredicate("m")+`
-	`)
+	`, pq.Array(tlscert.ExpiryAlertTypes))
 	if err != nil {
 		return nil, err
 	}

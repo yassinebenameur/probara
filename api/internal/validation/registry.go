@@ -54,6 +54,9 @@ func (r *ValidatorRegistry) Validate(monitorType models.MonitorType, config json
 	if err := validateSecretKeySpelling(monitorType, config); err != nil {
 		return err
 	}
+	if err := rejectTLSExpiryThreshold(monitorType, config); err != nil {
+		return err
+	}
 	return validator.ValidateConfig(config)
 }
 

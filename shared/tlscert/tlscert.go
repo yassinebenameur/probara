@@ -248,6 +248,35 @@ var MetricsPaths = [][]string{
 	{"mssql", "tls"},
 }
 
+// ExpiryAlertTypes are the monitor types whose certificate opens a
+// tls_expiry alert, configured by tls_min_days_valid; a subset of Types().
+// The other certificate-recording types are inventory and display only. The
+// alerter selects monitors by this list, and the API refuses
+// tls_min_days_valid on Types() minus it (api/internal/validation,
+// tls_expiry.go). Migration 000127 stripped the key from the stored configs
+// of the types outside it at the time.
+var ExpiryAlertTypes = []string{"http", "sip", "tcp", "smtp", "imap", "pop3"}
+
+// AlertsOnExpiry reports whether monitorType is one of ExpiryAlertTypes.
+func AlertsOnExpiry(monitorType string) bool {
+	for _, t := range ExpiryAlertTypes {
+		if t == monitorType {
+			return true
+		}
+	}
+	return false
+}
+
+// RecordsCertificate reports whether monitorType is one of Types().
+func RecordsCertificate(monitorType string) bool {
+	for _, path := range MetricsPaths {
+		if path[0] == monitorType {
+			return true
+		}
+	}
+	return false
+}
+
 // SQLExpr returns a jsonb expression selecting the certificate object of the
 // metrics_data column (or any jsonb expression) col: the first MetricsPaths
 // entry whose value is a JSON object, else SQL NULL. A path holding JSON

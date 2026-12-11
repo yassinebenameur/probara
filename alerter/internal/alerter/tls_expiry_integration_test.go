@@ -13,6 +13,7 @@ import (
 
 	shareddb "github.com/yassinebenameur/probara/shared/db"
 	"github.com/yassinebenameur/probara/shared/testutil"
+	"github.com/yassinebenameur/probara/shared/tlscert"
 )
 
 // insertHTTPMonitor inserts an enabled http monitor with the given config JSON.
@@ -164,6 +165,39 @@ func TestEvaluateTLSExpiryOrphanResolution(t *testing.T) {
 	}
 	if got := countTLSExpiryAlerts(ctx, t, dbClient, monitorID, "resolved"); got != 1 {
 		t.Fatalf("resolved tls_expiry alert count after threshold removal = %d, want 1", got)
+	}
+}
+
+// Only tlscert.ExpiryAlertTypes alert: a monitor of another certificate-
+// recording type whose stored config still carries tls_min_days_valid (saved
+// before the API refused it) is not evaluated, however close its expiry.
+func TestEvaluateTLSExpiryOnlyAlertingTypes(t *testing.T) {
+	ctx := context.Background()
+	dbClient, cleanup := testutil.SetupPostgresDB(ctx, t)
+	defer cleanup()
+
+	tenantID := testutil.InsertTenant(ctx, t, dbClient, "alerter")
+	now := time.Now().UTC()
+	notAfter := now.Add(3*24*time.Hour + time.Hour).Format(time.RFC3339)
+	monitors := map[string]uuid.UUID{}
+	for _, typ := range tlscert.Types() {
+		id := insertTLSMonitor(ctx, t, dbClient, tenantID, typ, typ, `{"tls_min_days_valid":14}`)
+		insertMetricsDataResult(ctx, t, dbClient, tenantID, id, now.Add(-10*time.Second),
+			fmt.Sprintf(`{%q:{"tls":{"not_after":%q,"days_until_expiry":3}}}`, typ, notAfter))
+		monitors[typ] = id
+	}
+
+	if err := newHostMetricAlerter(dbClient).evaluateTLSExpiry(ctx); err != nil {
+		t.Fatalf("evaluateTLSExpiry error = %v", err)
+	}
+	for typ, id := range monitors {
+		want := 0
+		if tlscert.AlertsOnExpiry(typ) {
+			want = 1
+		}
+		if got := countTLSExpiryAlerts(ctx, t, dbClient, id, "active"); got != want {
+			t.Errorf("%s: active tls_expiry alerts = %d, want %d", typ, got, want)
+		}
 	}
 }
 

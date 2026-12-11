@@ -10,9 +10,8 @@ import (
 )
 
 // Every type whose results carry a certificate (tlscert.MetricsPaths, which
-// also feeds the inventory) either supports tls_min_days_valid, and with it
-// the tls_expiry alert, or refuses it on create: the alerter keys on the
-// presence of the field alone, whatever the type.
+// also feeds the inventory) either alerts on it (tlscert.ExpiryAlertTypes)
+// and accepts tls_min_days_valid, or refuses the key.
 func TestTLSExpiryThresholdOnlyWhereSupported(t *testing.T) {
 	// A valid config per certificate-recording type, TLS on.
 	configs := map[string]string{
@@ -30,8 +29,6 @@ func TestTLSExpiryThresholdOnlyWhereSupported(t *testing.T) {
 		"pop3":      `{"host":"pop.example.com","security":"tls"}`,
 		"mssql":     `{"host":"db.example.com","port":1433,"username":"probe","tls_enabled":true}`,
 	}
-	supported := map[string]bool{"http": true, "sip": true, "tcp": true, "smtp": true, "imap": true, "pop3": true}
-
 	for _, typ := range tlscert.Types() {
 		t.Run(typ, func(t *testing.T) {
 			base, ok := configs[typ]
@@ -46,7 +43,7 @@ func TestTLSExpiryThresholdOnlyWhereSupported(t *testing.T) {
 			}
 			withKey := base[:len(base)-1] + `,"tls_min_days_valid":14}`
 			err := ValidateMonitor(req(withKey))
-			if supported[typ] {
+			if tlscert.AlertsOnExpiry(typ) {
 				if err != nil {
 					t.Fatalf("tls_min_days_valid refused on %s: %v", typ, err)
 				}

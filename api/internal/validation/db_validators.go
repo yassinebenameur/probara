@@ -149,10 +149,6 @@ func (v *PostgresConfigValidator) ValidateConfig(configRaw json.RawMessage) erro
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid postgres config: %w", err)
 	}
-	if err := rejectTLSExpiryThreshold(configRaw, "PostgreSQL"); err != nil {
-		return err
-	}
-
 	if config.ConnectionString != "" {
 		// pgx also accepts key=value DSNs; only URI forms are scheme-checked.
 		if strings.Contains(config.ConnectionString, "://") {
@@ -220,10 +216,6 @@ func (v *MongoDBConfigValidator) ValidateConfig(configRaw json.RawMessage) error
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mongodb config: %w", err)
 	}
-	if err := rejectTLSExpiryThreshold(configRaw, "MongoDB"); err != nil {
-		return err
-	}
-
 	if config.ConnectionString != "" {
 		if err := validateDBConnectionString(config.ConnectionString, "mongodb", "mongodb+srv"); err != nil {
 			return err
@@ -276,10 +268,6 @@ func (v *MySQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mysql config: %w", err)
 	}
-	if err := rejectTLSExpiryThreshold(configRaw, "MySQL"); err != nil {
-		return err
-	}
-
 	if config.ConnectionString != "" {
 		// The driver also accepts native user:pass@tcp(host)/db DSNs; only
 		// URI forms are scheme-checked.
@@ -335,10 +323,6 @@ func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid mssql config: %w", err)
 	}
-	if err := rejectTLSExpiryThreshold(configRaw, "SQL Server"); err != nil {
-		return err
-	}
-
 	// A stored connection string arrives as "***" or as its ciphertext
 	// envelope; its content cannot be read here, so only the rules that do
 	// not need it apply (the worker validates the decrypted value).
@@ -419,10 +403,6 @@ func (v *RabbitMQConfigValidator) ValidateConfig(configRaw json.RawMessage) erro
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid rabbitmq config: %w", err)
 	}
-	if err := rejectTLSExpiryThreshold(configRaw, "RabbitMQ"); err != nil {
-		return err
-	}
-
 	if config.ConnectionString != "" {
 		if err := validateDBConnectionString(config.ConnectionString, "amqp", "amqps"); err != nil {
 			return err

@@ -15,6 +15,16 @@
 // and serial) and flagged; a fingerprinted sighting of the same certificate
 // later takes that row over instead of reading as a change.
 //
+// The chain behind a leaf is not part of the identity, and locations can be
+// served different chains for the same leaf. The stored chain is the one
+// last_seen_location_id reported: a chain-only difference from that location
+// is written at once, as is; one from another location waits for the row's
+// refresh (RefreshInterval) and then keeps the earlier expiry while the
+// stored chain is current (its location still sees the row and the row is
+// within the in-use window), else takes the new chain. So two locations that
+// disagree settle on the earlier expiry instead of rewriting the row on every
+// result (keepStoredChainSQL).
+//
 // Each location's latest sighting is tracked in current_locations (the
 // default fleet as DefaultFleet), because locations can legitimately see
 // different certificates (a CDN, a regional endpoint). A location leaves a
@@ -59,6 +69,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/yassinebenameur/probara/shared/domainexpiry"
+	"github.com/yassinebenameur/probara/shared/monitorstate"
 	"github.com/yassinebenameur/probara/shared/tlscert"
 )
 
@@ -106,13 +117,13 @@ const statusSuccess = "success"
 
 // AssignedLocationsSQL returns a uuid[] expression: the locations monitor
 // monitorID (a SQL expression) runs at now, the scheduler's dispatch rule
-// (selected, enabled, not deleted), or {DefaultFleet} when it has none and
-// the platform fleet runs it.
+// (monitorstate.SelectedLocationJoinSQL), or {DefaultFleet} when it has none
+// and the platform fleet runs it.
 func AssignedLocationsSQL(monitorID string) string {
 	return fmt.Sprintf(`COALESCE(NULLIF(ARRAY(
 		SELECT ml.location_id FROM monitor_locations ml
-		JOIN locations l ON l.id = ml.location_id AND l.deleted_at IS NULL AND l.enabled
-		WHERE ml.monitor_id = %s), '{}'::uuid[]), ARRAY['%s'::uuid])`, monitorID, DefaultFleet)
+		%s
+		WHERE ml.monitor_id = %s), '{}'::uuid[]), ARRAY['%s'::uuid])`, monitorstate.SelectedLocationJoinSQL, monitorID, DefaultFleet)
 }
 
 // InUseSinceSQL returns a timestamptz expression: the oldest last_seen_at
@@ -231,16 +242,18 @@ func observeCertificate(ctx context.Context, db DB, obs Observation, cert *tlsce
 	// write or burn a transaction id. The same query refuses a late result
 	// from a location the monitor no longer runs at.
 	var assigned, fresh bool
+	var inUseSince time.Time
 	err := db.QueryRowContext(ctx, `
 		SELECT $2::uuid = ANY(`+AssignedLocationsSQL("m.id")+`),
 			COALESCE(mc.last_seen_at >= NOW() - make_interval(secs => $4)
 				AND $2::uuid = ANY(mc.current_locations)
-				AND NOT (`+chainChangedSQL("mc", "$5", "$6")+`), FALSE)
+				AND NOT (`+chainChangedSQL("mc", "$5", "$6")+` AND `+chainWriterSQL("mc", "$2")+`), FALSE),
+			`+InUseSinceSQL("m.interval_seconds")+`
 		FROM monitors m
 		LEFT JOIN monitor_certificates mc ON mc.monitor_id = m.id AND mc.fingerprint = $3
 		WHERE m.id = $1 AND m.deleted_at IS NULL`,
 		obs.MonitorID, loc, fingerprint, RefreshInterval.Seconds(), notAfterChain, clean(cert.ChainExpiringSubject),
-	).Scan(&assigned, &fresh)
+	).Scan(&assigned, &fresh, &inUseSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // the monitor is gone
 	}
@@ -252,6 +265,7 @@ func observeCertificate(ctx context.Context, db DB, obs Observation, cert *tlsce
 	}
 
 	var inserted bool
+	keep := keepStoredChainSQL("$15", "$17")
 	err = db.QueryRowContext(ctx, `
 		INSERT INTO monitor_certificates AS mc (
 			tenant_id, monitor_id, fingerprint, fingerprint_derived, subject, issuer, serial_number, dns_names,
@@ -260,23 +274,27 @@ func observeCertificate(ctx context.Context, db DB, obs Observation, cert *tlsce
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW(), $14, ARRAY[$15::uuid])
 		ON CONFLICT (monitor_id, fingerprint) DO UPDATE SET
 			last_seen_at = GREATEST(mc.last_seen_at, EXCLUDED.last_seen_at),
-			last_seen_location_id = EXCLUDED.last_seen_location_id,
+			-- The location whose chain is stored (chainWriterSQL).
+			last_seen_location_id = CASE WHEN `+keep+` AND mc.chain_not_after IS NOT NULL
+				THEN mc.last_seen_location_id ELSE EXCLUDED.last_seen_location_id END,
 			current_locations = CASE WHEN $15::uuid = ANY(mc.current_locations)
 				THEN mc.current_locations ELSE mc.current_locations || $15::uuid END,
 			-- The leaf is the identity; the chain behind it can change (a new
-			-- intermediate). A snapshot without chain data (an older worker)
-			-- keeps what a newer one recorded.
-			chain_not_after = COALESCE(EXCLUDED.chain_not_after, mc.chain_not_after),
-			chain_expiring_subject = CASE WHEN EXCLUDED.chain_not_after IS NOT NULL
-				THEN EXCLUDED.chain_expiring_subject ELSE mc.chain_expiring_subject END,
+			-- intermediate), and locations can be served different chains.
+			-- See keepStoredChainSQL.
+			chain_not_after = CASE WHEN `+keep+`
+				THEN mc.chain_not_after ELSE EXCLUDED.chain_not_after END,
+			chain_expiring_subject = CASE WHEN `+keep+`
+				THEN mc.chain_expiring_subject ELSE EXCLUDED.chain_expiring_subject END,
 			server_name = COALESCE(NULLIF(EXCLUDED.server_name, ''), mc.server_name)
 		WHERE mc.last_seen_at < NOW() - make_interval(secs => $16)
 		   OR NOT ($15::uuid = ANY(mc.current_locations))
-		   OR `+chainChangedSQL("mc", "EXCLUDED.chain_not_after", "EXCLUDED.chain_expiring_subject")+`
+		   OR (`+chainChangedSQL("mc", "EXCLUDED.chain_not_after", "EXCLUDED.chain_expiring_subject")+`
+			AND `+chainWriterSQL("mc", "$15")+`)
 		RETURNING (xmax = 0)`,
 		obs.TenantID, obs.MonitorID, fingerprint, derived, clean(cert.Subject), clean(cert.Issuer), clean(cert.SerialNumber), pq.Array(cleanAll(cert.DNSNames)),
 		parseTime(cert.NotBefore), parseTime(cert.NotAfter), notAfterChain, clean(cert.ChainExpiringSubject), clean(cert.ServerName),
-		obs.LocationID, loc, RefreshInterval.Seconds(),
+		obs.LocationID, loc, RefreshInterval.Seconds(), inUseSince,
 	).Scan(&inserted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // a concurrent sighting refreshed it first
@@ -342,6 +360,39 @@ func observeCertificate(ctx context.Context, db DB, obs Observation, cert *tlsce
 func chainChangedSQL(alias, chainNotAfter, chainSubject string) string {
 	return fmt.Sprintf(`(%[2]s::timestamptz IS NOT NULL AND (%[1]s.chain_not_after IS DISTINCT FROM %[2]s::timestamptz
 		OR %[1]s.chain_expiring_subject IS DISTINCT FROM %[3]s::text))`, alias, chainNotAfter, chainSubject)
+}
+
+// chainWriterSQL is true when location loc (a uuid SQL expression, the
+// default fleet as DefaultFleet) is the one whose chain row alias stores:
+// last_seen_location_id, which a write moves only when it stores its own
+// chain (keepStoredChainSQL).
+func chainWriterSQL(alias, loc string) string {
+	return fmt.Sprintf(`COALESCE(%s.last_seen_location_id, '%s'::uuid) = %s::uuid`, alias, DefaultFleet, loc)
+}
+
+// keepStoredChainSQL is true when an upsert from location loc keeps the
+// row's stored chain rather than the snapshot's (EXCLUDED). Locations can be
+// served different chains for one leaf (a CDN, a load balancer half-way
+// through an intermediate rollout), so the stored chain must not follow
+// whichever location reported last:
+//   - a chain-only difference reported by the location that wrote the stored
+//     chain is a change, written at once and taken as is (the WHERE, with
+//     chainWriterSQL);
+//   - from another location it waits for the row's normal refresh
+//     (RefreshInterval), and then the earlier of the two expiries is kept
+//     while the stored chain is current: its writer still points at the row
+//     and the row was seen within the in-use window (inUseSince, a
+//     timestamptz SQL expression). Otherwise the snapshot's chain replaces
+//     it.
+//
+// A snapshot without chain data (an older worker) always keeps the stored
+// chain.
+func keepStoredChainSQL(loc, inUseSince string) string {
+	return fmt.Sprintf(`(EXCLUDED.chain_not_after IS NULL OR (NOT %[1]s
+		AND mc.last_seen_at >= %[2]s::timestamptz
+		AND COALESCE(mc.last_seen_location_id, '%[3]s'::uuid) = ANY(mc.current_locations)
+		AND mc.chain_not_after IS NOT NULL AND mc.chain_not_after <= EXCLUDED.chain_not_after))`,
+		chainWriterSQL("mc", loc), inUseSince, DefaultFleet)
 }
 
 // clearLocation drops this location's pointer from the monitor's

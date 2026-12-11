@@ -42,4 +42,6 @@ CROSS JOIN LATERAL (
 WHERE m.deleted_at IS NULL
   AND m.type = 'domain'
   AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = m.tenant_id AND t.deleted_at IS NULL)
+-- Rows lock in monitor id order, the order multi-monitor API saves take.
+ORDER BY m.id
 ON CONFLICT (monitor_id) DO NOTHING;

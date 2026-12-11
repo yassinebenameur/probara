@@ -67,6 +67,16 @@ type FreshLocations struct {
 	DownSuccesses []int
 }
 
+// SelectedLocationJoinSQL joins a monitor_locations row (alias ml) to its
+// location (alias l) when that location still runs the monitor: enabled and
+// not deleted. It is the scheduler's dispatch rule (attachMonitorLocations,
+// which keeps its own copy of the join); a monitor with no such row runs on
+// the default fleet. TestSelectedLocationsMatchDispatch
+// (scheduler/internal/scheduler) pins the pair.
+const SelectedLocationJoinSQL = `JOIN locations l ON l.id = ml.location_id
+			AND l.deleted_at IS NULL
+			AND l.enabled = TRUE`
+
 // LoadFreshLocationCounts assembles the spatial-rule input for one monitor:
 // per-location states over the currently selected, live locations, counting
 // only locations with FRESH evidence (S-A10) — a silent location's last
@@ -92,9 +102,7 @@ func LoadFreshLocationCounts(ctx context.Context, q queryer, monitorID uuid.UUID
 			COALESCE(MAX(mls.consecutive_failures), 0),
 			COALESCE(array_agg(mls.consecutive_successes) FILTER (WHERE mls.current_state = 'down' AND NOT mls.recovery_pending), '{}')
 		FROM monitor_locations ml
-		JOIN locations l ON l.id = ml.location_id
-			AND l.deleted_at IS NULL
-			AND l.enabled = TRUE
+		`+SelectedLocationJoinSQL+`
 		LEFT JOIN monitor_location_state mls
 			ON mls.monitor_id = ml.monitor_id AND mls.location_id = ml.location_id
 			AND mls.last_check_at >= NOW() - make_interval(secs => $2)

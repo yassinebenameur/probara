@@ -520,6 +520,72 @@ func TestObserveRefreshesTheChain(t *testing.T) {
 	}
 }
 
+// Two locations served different chains for one leaf must not flap the
+// stored chain: a chain-only difference is written at once only from the
+// location that wrote the stored chain; from another one it waits for the
+// refresh, and the earlier expiry wins while the stored one is current.
+func TestObserveChainAcrossLocations(t *testing.T) {
+	f := newFixture(t)
+	monitor := testutil.InsertHTTPMonitor(f.ctx, t, f.db, f.tenant, "chain cdn")
+	east, west := f.location("east"), f.location("west")
+	f.assign(monitor, east, west)
+	leaf := func(fingerprint, chainNotAfter, subject string) string {
+		return fmt.Sprintf(`{"http":{"tls":{"subject":"CN=leaf","issuer":"CN=R3","serial_number":"9","fingerprint_sha256":%q,"not_after":"2027-06-01T00:00:00Z","chain_not_after":%q,"chain_expiring_subject":%q}}}`, fingerprint, chainNotAfter, subject)
+	}
+	late, early, renewed := leaf("aaaa", "2027-03-01T00:00:00Z", "CN=R10"), leaf("aaaa", "2026-12-20T00:00:00Z", "CN=R3"), leaf("aaaa", "2027-01-15T00:00:00Z", "CN=R11")
+	stored := func() (string, string) {
+		t.Helper()
+		var at time.Time
+		var subject, version string
+		if err := f.db.QueryRowContext(f.ctx, `
+			SELECT chain_not_after, chain_expiring_subject, xmin::text || '/' || xmax::text
+			FROM monitor_certificates WHERE monitor_id = $1 AND fingerprint = 'aaaa'`, monitor).Scan(&at, &subject, &version); err != nil {
+			t.Fatal(err)
+		}
+		return at.UTC().Format("2006-01-02") + " " + subject, version
+	}
+	expect := func(step, want string) string {
+		t.Helper()
+		got, version := stored()
+		if got != want {
+			t.Fatalf("%s: stored chain %q, want %q", step, got, want)
+		}
+		return version
+	}
+	refreshDue := func() { f.backdate(monitor, RefreshInterval+time.Minute) }
+
+	f.observe(monitor, &east, late)
+	expect("first sighting", "2027-03-01 CN=R10")
+	f.observe(monitor, &west, early) // a new location: written, the earlier expiry wins
+	version := expect("second location", "2026-12-20 CN=R3")
+
+	// The other location's chain differs: throttled, no write at all.
+	for range 3 {
+		f.observe(monitor, &east, late)
+		f.observe(monitor, &west, early)
+	}
+	if got := expect("cross-location difference", "2026-12-20 CN=R3"); got != version {
+		t.Fatalf("cross-location difference wrote the row (%s -> %s)", version, got)
+	}
+
+	// At the refresh the earlier expiry still wins.
+	refreshDue()
+	f.observe(monitor, &east, late)
+	expect("cross-location refresh", "2026-12-20 CN=R3")
+
+	// The location that wrote the stored chain reports a new one: at once,
+	// as is.
+	f.observe(monitor, &west, renewed)
+	expect("same-location change", "2027-01-15 CN=R11")
+
+	// Once the writer no longer sees this certificate its chain is not
+	// current, and the next refresh takes the reporting location's.
+	f.observe(monitor, &west, leaf("bbbb", "2027-01-15T00:00:00Z", "CN=R11"))
+	refreshDue()
+	f.observe(monitor, &east, late)
+	expect("writer moved away", "2027-03-01 CN=R10")
+}
+
 // A repeat sighting inside RefreshInterval is read-only: no new tuple
 // version (xmin) and no row lock (xmax), so no transaction id either.
 func TestRepeatSightingWritesNothing(t *testing.T) {

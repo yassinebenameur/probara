@@ -347,49 +347,45 @@ func ListCertificates(ctx context.Context, q Querier, tenantID uuid.UUID, filter
 		}
 		monitor = &ref
 	}
+	// One pass over the rows, in use and earlier alike; each one's previous
+	// certificate is found in Go (withPrevious). Keep "certs" referenced once:
+	// a second reference (a LATERAL over it) makes Postgres materialise the
+	// CTE without an index and rescan it per row, quadratic in the
+	// workspace's certificates.
 	rows, err := q.QueryContext(ctx, liveCertificatesCTE("TRUE")+`
-		SELECT `+certificateColumns+`, c.monitor_id, c.name, c.type, c.current_state, c.enabled, c.tls_min_days_valid,
-			prev.fingerprint, prev.subject, prev.issuer, prev.not_after
-		FROM certs c
-		-- The certificate this one replaced: the most recently seen of the
-		-- monitor's earlier ones no location uses any more.
-		LEFT JOIN LATERAL (
-			SELECT p.fingerprint, p.subject, p.issuer, p.not_after
-			FROM certs p
-			WHERE p.monitor_id = c.monitor_id
-			  AND cardinality(p.live_locations) = 0
-			  AND p.first_seen_at < c.first_seen_at
-			ORDER BY p.last_seen_at DESC
-			LIMIT 1
-		) prev ON TRUE
-		WHERE cardinality(c.live_locations) > 0`, tenantID)
+		SELECT `+certificateColumns+`, c.monitor_id, c.name, c.type, c.current_state, c.enabled, c.tls_min_days_valid
+		FROM certs c`, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list certificates: %w", err)
 	}
 	defer rows.Close()
 	var sightings []sighting
+	earlier := map[uuid.UUID][]earlierCertificate{}
 	for rows.Next() {
 		var s sighting
-		var minDays, prevFingerprint, prevSubject, prevIssuer sql.NullString
-		var prevNotAfter sql.NullTime
+		var minDays sql.NullString
 		err := scanCertificate(rows.Scan, &s.fields, &s.serverName, &s.firstSeenAt, &s.lastSeenAt, &s.locations,
-			&s.monitor.ID, &s.monitor.Name, &s.monitor.Type, &s.monitor.State, &s.monitor.Enabled, &minDays,
-			&prevFingerprint, &prevSubject, &prevIssuer, &prevNotAfter)
+			&s.monitor.ID, &s.monitor.Name, &s.monitor.Type, &s.monitor.State, &s.monitor.Enabled, &minDays)
 		if err != nil {
 			return nil, fmt.Errorf("scan certificate: %w", err)
 		}
-		s.tlsMinDaysValid = intConfig(minDays)
-		if prevFingerprint.Valid {
-			s.previous = &PreviousCertificate{
-				Fingerprint: prevFingerprint.String, Subject: prevSubject.String, Issuer: prevIssuer.String,
-				NotAfter: timePtr(prevNotAfter),
-			}
+		if len(s.locations) == 0 {
+			earlier[s.monitor.ID] = append(earlier[s.monitor.ID], earlierCertificate{
+				PreviousCertificate: PreviousCertificate{
+					Fingerprint: s.fields.Fingerprint, Subject: s.fields.Subject, Issuer: s.fields.Issuer,
+					NotAfter: s.fields.NotAfter,
+				},
+				firstSeenAt: s.firstSeenAt, lastSeenAt: s.lastSeenAt,
+			})
+			continue
 		}
+		s.tlsMinDaysValid = intConfig(minDays)
 		sightings = append(sightings, s)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list certificates: %w", err)
 	}
+	withPrevious(sightings, earlier)
 	names, err := locationNames(ctx, q, tenantID)
 	if err != nil {
 		return nil, err
@@ -401,6 +397,38 @@ func ListCertificates(ctx context.Context, q Querier, tenantID uuid.UUID, filter
 	result.Total = len(filtered)
 	result.Items = pageOf(filtered, page, pageSize)
 	return result, nil
+}
+
+// earlierCertificate is one of a monitor's certificates no location uses any
+// more.
+type earlierCertificate struct {
+	PreviousCertificate
+	firstSeenAt, lastSeenAt time.Time
+}
+
+// withPrevious sets each sighting's previous certificate: the most recently
+// seen of its monitor's earlier certificates first seen before it (ties: the
+// lowest fingerprint). A monitor holds at most HistoryCap rows, so the scan
+// per sighting is short.
+func withPrevious(sightings []sighting, earlier map[uuid.UUID][]earlierCertificate) {
+	for i := range sightings {
+		s := &sightings[i]
+		var best *earlierCertificate
+		for j := range earlier[s.monitor.ID] {
+			e := &earlier[s.monitor.ID][j]
+			if !e.firstSeenAt.Before(s.firstSeenAt) {
+				continue
+			}
+			if best == nil || e.lastSeenAt.After(best.lastSeenAt) ||
+				(e.lastSeenAt.Equal(best.lastSeenAt) && e.Fingerprint < best.Fingerprint) {
+				best = e
+			}
+		}
+		if best != nil {
+			prev := best.PreviousCertificate
+			s.previous = &prev
+		}
+	}
 }
 
 // locationNames maps the workspace's locations, deleted ones included (a

@@ -133,3 +133,35 @@ func TestLocationRefs(t *testing.T) {
 		t.Fatalf("refs = %+v", refs)
 	}
 }
+
+// The previous certificate is found in Go, per monitor, from the rows no
+// location uses any more (ListCertificates reads the rows in one pass and
+// never joins them to themselves).
+func TestWithPrevious(t *testing.T) {
+	mon, other := uuid.New(), uuid.New()
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	day := func(n int) time.Time { return t0.Add(time.Duration(n) * 24 * time.Hour) }
+	old := func(fp string, first, last int) earlierCertificate {
+		return earlierCertificate{PreviousCertificate: PreviousCertificate{Fingerprint: fp}, firstSeenAt: day(first), lastSeenAt: day(last)}
+	}
+	sightings := []sighting{
+		{monitor: MonitorRef{ID: mon}, firstSeenAt: day(30)},   // replaced the most recently seen earlier one
+		{monitor: MonitorRef{ID: mon}, firstSeenAt: day(5)},    // only "a" predates it
+		{monitor: MonitorRef{ID: mon}, firstSeenAt: day(0)},    // the monitor's first certificate
+		{monitor: MonitorRef{ID: other}, firstSeenAt: day(30)}, // another monitor's history is not its
+	}
+	earlier := map[uuid.UUID][]earlierCertificate{
+		mon: {old("a", 1, 10), old("c", 12, 29), old("b", 11, 29), old("later", 40, 41)},
+	}
+	withPrevious(sightings, earlier)
+	want := []string{"b", "a", "", ""} // c and b tie on last sighting: the lowest fingerprint wins
+	for i, s := range sightings {
+		got := ""
+		if s.previous != nil {
+			got = s.previous.Fingerprint
+		}
+		if got != want[i] {
+			t.Errorf("sighting %d previous = %q, want %q", i, got, want[i])
+		}
+	}
+}
