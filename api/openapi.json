@@ -19262,6 +19262,7 @@
                       "http",
                       "mongodb",
                       "mysql",
+                      "ntp",
                       "ping",
                       "postgres",
                       "prometheus",
@@ -19272,6 +19273,7 @@
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": "string"
@@ -20336,6 +20338,7 @@
                       "http",
                       "mongodb",
                       "mysql",
+                      "ntp",
                       "ping",
                       "postgres",
                       "prometheus",
@@ -20346,6 +20349,7 @@
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": "string"
@@ -20734,6 +20738,7 @@
                       "http",
                       "mongodb",
                       "mysql",
+                      "ntp",
                       "ping",
                       "postgres",
                       "prometheus",
@@ -20744,6 +20749,7 @@
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": [

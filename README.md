@@ -46,10 +46,11 @@ SLA reports come in the same install.
 
 ### Checks
 
-Probara has 19 monitor types. **Web:** HTTP (status, body, header and JSON
+Probara has 21 monitor types. **Web:** HTTP (status, body, header and JSON
 assertions, phase timings, TLS-expiry alerts), multi-step API journeys,
 headless-browser journeys, WebSocket and gRPC health. **Network:** ping, DNS,
-TCP, SIP and domain registration expiry (RDAP, with WHOIS as the fallback).
+TCP, UDP request/reply, NTP servers (offset, stratum), SIP and domain
+registration expiry (RDAP, with WHOIS as the fallback).
 **Data:** Redis, PostgreSQL, MySQL, MongoDB and a message broker
 (RabbitMQ). **Other:** host agent (OpenTelemetry), Prometheus query
 thresholds, push heartbeats and groups. Checks run every 10 seconds to every
@@ -174,7 +175,7 @@ Checked against each project's public repository, docs and pricing pages on
 |---|---|---|---|---|---|
 | **Hosting** | Self-hosted, AGPL-3.0 | Self-hosted, MIT | Self-hosted, Apache-2.0 | SaaS, free tier + paid | SaaS, free tier + metered |
 | **Web & API** | HTTP, API journeys, browser | HTTP, browser | HTTP, API suites | HTTP, API, Playwright | HTTP, API, Playwright |
-| **Network** | Ping, DNS, TCP, gRPC, WebSocket | Ping, DNS, port, gRPC, more | ICMP, DNS, TCP/UDP/SCTP, gRPC, TLS | Ping, DNS, port, SSL | ICMP, DNS, TCP, gRPC |
+| **Network** | Ping, DNS, TCP, UDP, NTP, gRPC, WebSocket | Ping, DNS, port, gRPC, more | ICMP, DNS, TCP/UDP/SCTP, gRPC, TLS | Ping, DNS, port, SSL | ICMP, DNS, TCP, gRPC |
 | **Databases** | Postgres, MySQL, Mongo, Redis, RabbitMQ | More, incl. SQL Server, Kafka | No | No | No |
 | **Voice / SIP** | Pings, register, test calls, audio | Pings (2.1+) | No | No | No |
 | **Vantage points** | Your workers, quorum, mesh | Its host + Globalping probes | Its host | 4+ public regions by default | 6–22 public; private on Team+ |

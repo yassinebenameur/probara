@@ -21,7 +21,8 @@ website (`website/`) are separate applications.
 | `web/` | Authenticated operator UI and `/api` proxy, including cookies and SSE streams; the MCP OAuth consent screen and the root `/.well-known/` discovery proxy | Go API |
 | `website/` | Statically exported public product website and documentation | No application database |
 
-Worker checkers include HTTP, ping, DNS, TCP, gRPC, SIP (OPTIONS/REGISTER
+Worker checkers include HTTP, ping, DNS, TCP, UDP (request/reply), NTP (an
+in-house SNTP client), gRPC, SIP (OPTIONS/REGISTER
 probes and INVITE test calls, the one side-effecting checker), synthetic
 API/browser, Redis, PostgreSQL, MongoDB, RabbitMQ, MySQL, and WebSocket checks,
 and domain registration lookups (RDAP with a WHOIS fallback, `shared/domainexpiry`,

@@ -30,6 +30,8 @@ export const TYPE_LABELS: Record<string, { label: string; badge: string }> = {
   websocket: { label: 'WebSocket', badge: 'WS' },
   prometheus: { label: 'Prometheus', badge: 'PROM' },
   domain: { label: 'Domain expiry', badge: 'DOMN' },
+  udp: { label: 'UDP', badge: 'UDP' },
+  ntp: { label: 'NTP', badge: 'NTP' },
 };
 
 /**

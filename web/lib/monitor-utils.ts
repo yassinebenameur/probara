@@ -294,7 +294,8 @@ export function sortBySeverity<T>(
 
 /**
  * The address a monitor checks, as shown under its name: the URL for HTTP,
- * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC and TCP,
+ * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC, TCP and
+ * UDP (and NTP on a port other than 123),
  * who a SIP test call rings (`number@domain`), the watched name for a domain
  * monitor, the host for everything else. Null when the type has no target (push,
  * group, agent without a host).
@@ -315,8 +316,11 @@ export function monitorTarget(monitor: Pick<Monitor, 'type' | 'config'>): string
       return `${host}:${port}`;
     }
     if (monitor.type === 'domain') return str('domain');
-    if (monitor.type === 'tcp' && host) {
+    if ((monitor.type === 'tcp' || monitor.type === 'udp') && host) {
       return config.port ? `${host}:${config.port}` : host;
+    }
+    if (monitor.type === 'ntp' && host) {
+      return config.port && config.port !== 123 ? `${host}:${config.port}` : host;
     }
     if (monitor.type === 'sip' && host) {
       // A test call reads as who it rings (number@domain, or the target

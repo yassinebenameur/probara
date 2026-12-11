@@ -1,4 +1,4 @@
-import { formatLossPct, formatRoundTrip, pluralize } from './format';
+import { formatClockOffset, formatLossPct, formatRoundTrip, pluralize } from './format';
 import { formatBytes } from './metrics';
 import { PING_DEFAULT_COUNT, PING_DEFAULT_INTERVAL_MS } from './monitor-form/ping';
 import { certificateExpiryLabel, certificateExpiryWarns } from './tls-cert';
@@ -9,11 +9,14 @@ import type {
   HTTPMonitorConfig,
   MongoDBMetrics,
   Monitor,
+  NTPMetricsEnvelope,
+  NTPMonitorConfig,
   PingMetricsEnvelope,
   PingMonitorConfig,
   TCPMetricsEnvelope,
   TCPMonitorConfig,
   TLSCertInfo,
+  UDPMetricsEnvelope,
 } from './types';
 
 /** One row of the monitor page's Server panel; `key` is the React key. */
@@ -29,8 +32,9 @@ const isDatabaseMonitorType = (t: string): boolean =>
 
 // Type-specific facts for the monitor page's Server panel: what the database
 // or broker reported about itself, the TCP TLS version, the certificate an
-// HTTPS or TLS-wrapped TCP check saw, and a ping's loss and round trip, read
-// from the newest result that carries the type's metrics. SIP facts come from
+// HTTPS or TLS-wrapped TCP check saw, a ping's loss and round trip, a UDP
+// check's last reply and an NTP server's offset and stratum, read from the
+// newest result that carries the type's metrics. SIP facts come from
 // lib/sip-metrics.ts (sipFacts); components/monitors/detail/ServerFactRows.tsx
 // renders both. Empty when the type has nothing to add.
 export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFact[] {
@@ -149,6 +153,45 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
     const ping = (latest?.metrics_data as PingMetricsEnvelope | undefined)?.ping;
     if (ping) rows.push(...pingFacts(ping, monitor.config as PingMonitorConfig | undefined));
   }
+  if (monitor.type === 'udp') {
+    const latest = results.find((r) => Boolean((r.metrics_data as UDPMetricsEnvelope | undefined)?.udp));
+    const udp = (latest?.metrics_data as UDPMetricsEnvelope | undefined)?.udp;
+    if (udp) {
+      rows.push(
+        udp.response_bytes > 0
+          ? {
+              key: 'reply',
+              label: 'Last reply',
+              value: `${pluralize(udp.response_bytes, 'byte')}${udp.response_excerpt ? `: ${udp.response_excerpt}` : ''}`,
+              tone: udp.matched ? undefined : 'warning',
+            }
+          : { key: 'reply', label: 'Last reply', value: 'none', tone: 'warning' }
+      );
+    }
+  }
+  if (monitor.type === 'ntp') {
+    const latest = results.find((r) => Boolean((r.metrics_data as NTPMetricsEnvelope | undefined)?.ntp));
+    const ntp = (latest?.metrics_data as NTPMetricsEnvelope | undefined)?.ntp;
+    if (ntp) rows.push(...ntpFacts(ntp, monitor.config as NTPMonitorConfig | undefined));
+  }
+  return rows;
+}
+
+/** An NTP server's last answer: offset, delay and where its time comes from. */
+function ntpFacts(ntp: NonNullable<NTPMetricsEnvelope['ntp']>, cfg?: NTPMonitorConfig): ServerFact[] {
+  const offsetFails = cfg?.max_offset_ms !== undefined && Math.abs(ntp.offset_ms) > cfg.max_offset_ms;
+  const stratumFails = ntp.stratum === 0 || ntp.stratum >= 16 || (cfg?.max_stratum !== undefined && ntp.stratum > cfg.max_stratum);
+  const rows: ServerFact[] = [
+    { key: 'offset', label: 'Clock offset', value: formatClockOffset(ntp.offset_ms), tone: offsetFails ? 'warning' : undefined },
+    { key: 'delay', label: 'Round trip', value: formatRoundTrip(ntp.delay_ms) },
+    {
+      key: 'stratum',
+      label: 'Stratum',
+      value: ntp.stratum === 0 ? `kiss-of-death (${ntp.reference_id})` : `${ntp.stratum}${ntp.reference_id ? ` · ${ntp.reference_id}` : ''}`,
+      tone: stratumFails ? 'warning' : undefined,
+    },
+  ];
+  if (ntp.leap === 3) rows.push({ key: 'leap', label: 'Leap', value: 'unsynchronised (leap indicator 3)', tone: 'warning' });
   return rows;
 }
 

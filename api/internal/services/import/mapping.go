@@ -284,6 +284,7 @@ func (s *Service) detectAndSuggestTypes(rows []models.ImportRow, mapping models.
 		"rdap":          "domain",
 		"domain_expiry": "domain",
 		"domain-expiry": "domain",
+		"sntp":          "ntp",
 	}
 
 	for _, row := range rows {

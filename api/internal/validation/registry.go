@@ -123,6 +123,8 @@ func NewDefaultValidatorRegistry() *ValidatorRegistry {
 	registry.Register(models.MonitorTypeMySQL, &MySQLConfigValidator{})
 	registry.Register(models.MonitorTypeWebSocket, &WebSocketConfigValidator{})
 	registry.Register(models.MonitorTypeDomain, &DomainConfigValidator{})
+	registry.Register(models.MonitorTypeUDP, &UDPConfigValidator{})
+	registry.Register(models.MonitorTypeNTP, &NTPConfigValidator{})
 
 	return registry
 }

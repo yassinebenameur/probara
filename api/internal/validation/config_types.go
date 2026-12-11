@@ -84,3 +84,9 @@ func (*RabbitMQConfigValidator) ConfigType() reflect.Type {
 func (*DomainConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.DomainMonitorConfig]()
 }
+func (*UDPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.UDPMonitorConfig]()
+}
+func (*NTPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.NTPMonitorConfig]()
+}

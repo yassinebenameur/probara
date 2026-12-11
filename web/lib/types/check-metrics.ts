@@ -121,6 +121,35 @@ export interface TCPMetrics {
   assertions_failed?: string[];
 }
 
+// UDP reply (worker udp_checker.go udpMetrics) under metrics_data.udp.
+export interface UDPMetricsEnvelope {
+  udp?: UDPMetrics;
+}
+
+export interface UDPMetrics {
+  response_bytes: number;
+  /** The reply's first 256 bytes, escaped as `send` is written; "…" marks a cut. */
+  response_excerpt?: string;
+  /** The reply was longer than read_limit_bytes; only its start was matched. */
+  truncated?: boolean;
+  matched: boolean;
+}
+
+// NTP reply (worker ntp_checker.go ntpMetrics) under metrics_data.ntp.
+export interface NTPMetricsEnvelope {
+  ntp?: NTPMetrics;
+}
+
+export interface NTPMetrics {
+  /** Server clock minus the worker's, in ms (negative: behind). */
+  offset_ms: number;
+  delay_ms: number;
+  stratum: number;
+  reference_id: string;
+  leap: number;
+  version: number;
+}
+
 // Ping metrics (worker ping_checker.go pingMetrics) under metrics_data.ping.
 export interface PingMetricsEnvelope {
   ping?: PingMetrics;
