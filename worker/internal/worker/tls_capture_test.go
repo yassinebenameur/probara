@@ -61,8 +61,11 @@ func TestTLSCaptureHook(t *testing.T) {
 	t.Run("verification failure is neither captured nor softened", func(t *testing.T) {
 		var c tlsCapture
 		err := tlsPair(t, cert, c.hook(&tls.Config{ServerName: "db.example.com"}))
-		var unknown x509.UnknownAuthorityError
-		if !errors.As(err, &unknown) {
+		// Which check refuses it first differs by platform verifier (unknown
+		// authority on macOS, name mismatch on Linux); either way crypto/tls
+		// reports a verification failure.
+		var refused *tls.CertificateVerificationError
+		if !errors.As(err, &refused) {
 			t.Fatalf("handshake error = %v, want the untrusted certificate refused", err)
 		}
 		if c.info("db.example.com") != nil {

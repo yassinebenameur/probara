@@ -310,7 +310,8 @@ func TestClassifyMSSQLError(t *testing.T) {
 		"TLS Handshake failed: x509: certificate signed by unknown authority":                     "tls",
 		"mssql: login error: Login failed for user 'probe'.":                                      "auth",
 		"unable to open tcp connection with host 'h:1433': dial tcp: connect: connection refused": "connect",
-		"context deadline exceeded":                                                               "timeout",
+
+		"context deadline exceeded": "timeout",
 	}
 	for msg, want := range cases {
 		if got := classifyMSSQLError(fmt.Errorf("%s", msg)); got != want {
