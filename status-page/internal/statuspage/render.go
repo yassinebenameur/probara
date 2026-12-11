@@ -976,6 +976,9 @@ var typeLabels = map[models.MonitorType]string{
 	models.MonitorTypeDomain:           "Domain expiry",
 	models.MonitorTypeUDP:              "UDP",
 	models.MonitorTypeNTP:              "NTP",
+	models.MonitorTypeSMTP:             "SMTP",
+	models.MonitorTypeIMAP:             "IMAP",
+	models.MonitorTypePOP3:             "POP3",
 }
 
 var typeBadges = map[models.MonitorType]string{
@@ -1000,6 +1003,9 @@ var typeBadges = map[models.MonitorType]string{
 	models.MonitorTypeDomain:           "DOMN",
 	models.MonitorTypeUDP:              "UDP",
 	models.MonitorTypeNTP:              "NTP",
+	models.MonitorTypeSMTP:             "SMTP",
+	models.MonitorTypeIMAP:             "IMAP",
+	models.MonitorTypePOP3:             "POP3",
 }
 
 func typeLabel(kind string) string {

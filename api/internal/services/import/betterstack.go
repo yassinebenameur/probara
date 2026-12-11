@@ -43,9 +43,9 @@ var betterStackHTTPTypes = map[string]bool{
 // faithful to import.
 var betterStackSkipReasons = map[string]string{
 	"udp":        "a Better Stack UDP check is not translated - recreate it as a udp monitor with its payload and expected reply",
-	"smtp":       "an SMTP server check would degrade to a bare TCP connect",
-	"pop":        "a POP3 server check would degrade to a bare TCP connect",
-	"imap":       "an IMAP server check would degrade to a bare TCP connect",
+	"smtp":       "Better Stack mail checks are not translated yet - recreate it as an smtp monitor",
+	"pop":        "Better Stack mail checks are not translated yet - recreate it as a pop3 monitor",
+	"imap":       "Better Stack mail checks are not translated yet - recreate it as an imap monitor",
 	"playwright": "a Playwright scenario cannot be translated - recreate it as a synthetic_browser monitor with steps",
 }
 

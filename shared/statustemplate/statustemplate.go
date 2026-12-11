@@ -82,6 +82,9 @@ var typeIcons = map[models.MonitorType]string{
 	models.MonitorTypeDomain:           "calendar",
 	models.MonitorTypeUDP:              "send",
 	models.MonitorTypeNTP:              "clock",
+	models.MonitorTypeSMTP:             "mail",
+	models.MonitorTypeIMAP:             "mail",
+	models.MonitorTypePOP3:             "mail",
 }
 
 // TypeIcon maps a monitor type to the feather-style icon name templates get

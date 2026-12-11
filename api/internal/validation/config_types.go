@@ -90,3 +90,12 @@ func (*UDPConfigValidator) ConfigType() reflect.Type {
 func (*NTPConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.NTPMonitorConfig]()
 }
+func (*SMTPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SMTPMonitorConfig]()
+}
+func (*IMAPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.IMAPMonitorConfig]()
+}
+func (*POP3ConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.POP3MonitorConfig]()
+}

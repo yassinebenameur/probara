@@ -108,6 +108,32 @@ export interface GRPCMetrics {
   serving_status?: string;
 }
 
+// metrics_data.smtp / .imap / .pop3 of a mail server check
+// (worker/internal/worker/mail_common.go mailMetrics).
+export interface MailMetrics {
+  host?: string;
+  port?: number;
+  security?: string;
+  banner?: string;
+  capabilities?: string[];
+  tls_version?: string;
+  tls?: TLSCertInfo;
+  /** Set only when a login was attempted. */
+  authenticated?: boolean;
+  preauth?: boolean;
+  connect_ms?: number;
+  greeting_ms?: number;
+  tls_ms?: number;
+  auth_ms?: number;
+  assertions_failed?: string[];
+}
+
+export interface MailMetricsEnvelope {
+  smtp?: MailMetrics;
+  imap?: MailMetrics;
+  pop3?: MailMetrics;
+}
+
 export interface TCPMetricsEnvelope {
   tcp?: TCPMetrics;
 }
@@ -415,8 +441,8 @@ export interface HTTPTimingInfo {
   total_ms?: number;
 }
 
-// A check's certificate snapshot (Go shared/tlscert Info): http.tls for
-// HTTPS checks, sip.tls for SIP over TLS, tcp.tls for TLS-wrapped TCP.
+// A check's certificate snapshot (Go shared/tlscert Info), at <type>.tls for
+// every type listed in tlscert.MetricsPaths.
 export interface TLSCertInfo {
   version?: string;
   cipher_suite?: string;

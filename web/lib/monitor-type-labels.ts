@@ -32,6 +32,9 @@ export const TYPE_LABELS: Record<string, { label: string; badge: string }> = {
   domain: { label: 'Domain expiry', badge: 'DOMN' },
   udp: { label: 'UDP', badge: 'UDP' },
   ntp: { label: 'NTP', badge: 'NTP' },
+  smtp: { label: 'SMTP', badge: 'SMTP' },
+  imap: { label: 'IMAP', badge: 'IMAP' },
+  pop3: { label: 'POP3', badge: 'POP3' },
 };
 
 /**

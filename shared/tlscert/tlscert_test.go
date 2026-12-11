@@ -39,6 +39,10 @@ var pinFixtures = []struct {
 	{name: "top-level null", raw: `null`},
 	{name: "empty object", raw: `{}`},
 	{name: "tcp only", raw: `{"tcp":{"host":"mail.example.com","port":465,"use_tls":true,"tls":{"not_after":"2027-03-01T00:00:00Z","days_until_expiry":90,"chain_not_after":"2026-12-01T00:00:00Z","chain_min_days":20,"chain_expiring_subject":"CN=Test R3"}}}`, want: "tcp"},
+	{name: "smtp only", raw: `{"smtp":{"host":"mx.example.com","port":587,"security":"starttls","tls":{"not_after":"2027-04-01T00:00:00Z","days_until_expiry":120}}}`, want: "smtp"},
+	{name: "imap only", raw: `{"imap":{"host":"imap.example.com","port":993,"security":"tls","tls":{"not_after":"2027-05-01T00:00:00Z","days_until_expiry":150}}}`, want: "imap"},
+	{name: "pop3 only", raw: `{"pop3":{"host":"pop.example.com","port":995,"security":"tls","tls":{"not_after":"2027-06-01T00:00:00Z","days_until_expiry":180}}}`, want: "pop3"},
+	{name: "mail without tls", raw: `{"smtp":{"host":"mx.example.com","port":25,"security":"none"}}`},
 	{name: "unrelated envelope", raw: `{"websocket":{"tls":{"days_until_expiry":3}}}`},
 }
 

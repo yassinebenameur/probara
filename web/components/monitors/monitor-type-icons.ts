@@ -1,5 +1,6 @@
 import {
-  Cable, CalendarClock, Clock, Code, Cylinder, Database, Flame, Folder, Globe, Leaf, MessageSquare, MousePointer2,
+  Cable, CalendarClock, Clock, Code, Cylinder, Database, Flame, Folder, Globe, Inbox, Leaf, Mail, MessageSquare,
+  MousePointer2,
   Network, Phone, PlugZap, Radio, Search, Send, Server, Webhook, Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -21,6 +22,9 @@ export const MONITOR_TYPE_ICONS: Record<MonitorType, LucideIcon> = {
   domain: CalendarClock,
   udp: Send,
   ntp: Clock,
+  smtp: Send,
+  imap: Inbox,
+  pop3: Mail,
   postgres: Database,
   mysql: Cylinder,
   redis: Zap,

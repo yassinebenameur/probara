@@ -22,6 +22,9 @@ var MonitorSecretFields = map[string][]string{
 	"rabbitmq":   {"password", "connection_string", "tls_client_key_pem"},
 	"mysql":      {"password", "connection_string", "tls_client_key_pem"},
 	"sip":        {"password"},
+	"smtp":       {"password"},
+	"imap":       {"password"},
+	"pop3":       {"password"},
 	// Older push forms persisted a redundant copy of the webhook credential
 	// in config as well as monitors.push_token. Protect that copy on exports
 	// and all config reads too; the dedicated push-info endpoint owns access.

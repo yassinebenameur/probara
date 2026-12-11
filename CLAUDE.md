@@ -237,7 +237,8 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   stored value", offered only for optional secret fields.
 - **Certificate location in `metrics_data`**: `shared/tlscert` owns the
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
-  sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`). The alerter's `tls_expiry`
+  sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`, `smtp.tls`,
+  `imap.tls`, `pop3.tls`). The alerter's `tls_expiry`
   reads through `SQLExpr`, the status page and AI evidence through
   `Extract`; `TestSQLExprMatchesExtract` pins the pair. A new TLS-capable
   type adds its path there, never a hard-coded `#> '{x,tls}'`. The expiry
@@ -572,6 +573,16 @@ or imported groups come back empty. Any other path that creates groups through
   field fails the check closed before dialing. Its web twin is `isSipCall`
   (`web/lib/sip-config.ts`): the UI hides call run/pause/clone and locks the
   form for non-admins (`useIsTenantAdmin`), and confirms every Test and run.
+- **Mail checks** (`smtp`, `imap`, `pop3`) stop at handshake + optional
+  login: never `MAIL`/`RCPT`/`DATA`, never `SELECT`/`EXAMINE`, never
+  `RETR`/`DELE`. Config and rules are `shared/models/mail.go`
+  (`MailServerConfig`, embedded per type); credentials over cleartext are
+  refused unless `security: none` + `allow_plaintext_auth`, by `Validate`
+  and again by the checker. The shared session (dial guard, caps, deadlines,
+  TLS upgrade, secret redaction, goodbye) is
+  `worker/internal/worker/mail_common.go`; each protocol only implements
+  `mailProtocol`. The web form is one component (`MailForm.tsx`) over
+  `lib/monitor-form/mail.ts`, whose port table mirrors `MailDefaultPort`.
 - **Compose and Helm move together**: a port, queue subject or credential
   changed in `docker-compose.yml` must change in the chart's values too (the
   check-job names above show what drift costs).
@@ -1476,7 +1487,8 @@ or imported groups come back empty. Any other path that creates groups through
   (`app/monitors/[id]/page.tsx`) reads `useMonitorDetail` (data, run-now,
   pause, delete, history reset) and renders header, aside and tab
   components from `components/monitors/detail/`; its Server panel facts are
-  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP) and `lib/sip-metrics.ts`.
+  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP, mail) and
+  `lib/sip-metrics.ts`.
   The dashboard (`app/page.tsx`) reads `useDashboardData` and
   `useProblemTraces` and lays out the cards in `components/dashboard/`
   (grid cells and list limits in its `layout.ts`).

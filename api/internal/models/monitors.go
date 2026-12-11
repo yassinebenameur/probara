@@ -37,6 +37,9 @@ const (
 	MonitorTypeDomain           = sharedmodels.MonitorTypeDomain
 	MonitorTypeUDP              = sharedmodels.MonitorTypeUDP
 	MonitorTypeNTP              = sharedmodels.MonitorTypeNTP
+	MonitorTypeSMTP             = sharedmodels.MonitorTypeSMTP
+	MonitorTypeIMAP             = sharedmodels.MonitorTypeIMAP
+	MonitorTypePOP3             = sharedmodels.MonitorTypePOP3
 )
 
 // MonitorChannelAssignment is one channel in a monitor's custom routing list.

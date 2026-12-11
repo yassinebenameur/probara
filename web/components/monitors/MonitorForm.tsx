@@ -34,6 +34,7 @@ import PrometheusForm from './PrometheusForm';
 import DomainForm from './DomainForm';
 import UdpForm from './UdpForm';
 import NtpForm from './NtpForm';
+import { ImapForm, Pop3Form, SmtpForm } from './MailForm';
 import WebsocketForm from './WebsocketForm';
 import DatabaseForm from './DatabaseForm';
 import HttpMonitorForm, { MethodUrlRow, sectionsWithErrors } from './HttpMonitorForm';
@@ -89,6 +90,9 @@ const MONITOR_TYPE_META: MonitorTypeMeta[] = [
   typeMeta('domain', { description: 'Registration expiry via RDAP/WHOIS', category: 'Network', namePlaceholder: 'example.com registration' }),
   typeMeta('udp', { description: 'Send a datagram, match the reply', category: 'Network', namePlaceholder: 'Game server query' }),
   typeMeta('ntp', { description: 'Time server offset and stratum', category: 'Network', namePlaceholder: 'Office time server' }),
+  typeMeta('smtp', { description: 'Mail server greeting, TLS and login', category: 'Network', namePlaceholder: 'Outbound mail relay' }),
+  typeMeta('imap', { description: 'Mailbox server greeting, TLS and login', category: 'Network', namePlaceholder: 'IMAP server' }),
+  typeMeta('pop3', { description: 'Mailbox server greeting, TLS and login', category: 'Network', namePlaceholder: 'POP3 server' }),
   typeMeta('postgres', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'Postgres production' }),
   typeMeta('mysql', { description: 'Connect, auth and query', category: 'Databases & brokers', namePlaceholder: 'MySQL production' }),
   typeMeta('redis', { description: 'Connect and PING latency', category: 'Databases & brokers', namePlaceholder: 'Redis cache' }),
@@ -120,6 +124,9 @@ const TYPE_FORMS: Partial<Record<MonitorType, ComponentType<MonitorFormProps>>> 
   domain: DomainForm,
   udp: UdpForm,
   ntp: NtpForm,
+  smtp: SmtpForm,
+  imap: ImapForm,
+  pop3: Pop3Form,
 };
 
 const isDatabaseType = (type: MonitorType): type is DatabaseMonitorType => type in DB_TYPE_META;

@@ -1,5 +1,6 @@
 import { formatClockOffset, formatLossPct, formatRoundTrip, pluralize } from './format';
 import { formatBytes } from './metrics';
+import { isMailType } from './monitor-form/mail';
 import { PING_DEFAULT_COUNT, PING_DEFAULT_INTERVAL_MS } from './monitor-form/ping';
 import { certificateExpiryLabel, certificateExpiryWarns } from './tls-cert';
 import type {
@@ -7,6 +8,8 @@ import type {
   DBMetricsEnvelope,
   HTTPMetricsEnvelope,
   HTTPMonitorConfig,
+  MailMetricsEnvelope,
+  MailServerConfig,
   MongoDBMetrics,
   Monitor,
   NTPMetricsEnvelope,
@@ -31,10 +34,11 @@ const isDatabaseMonitorType = (t: string): boolean =>
   t === 'redis' || t === 'postgres' || t === 'mongodb' || t === 'rabbitmq' || t === 'mysql';
 
 // Type-specific facts for the monitor page's Server panel: what the database
-// or broker reported about itself, the TCP TLS version, the certificate an
-// HTTPS or TLS-wrapped TCP check saw, a ping's loss and round trip, a UDP
-// check's last reply and an NTP server's offset and stratum, read from the
-// newest result that carries the type's metrics. SIP facts come from
+// or broker reported about itself, the TCP or mail server TLS version, the
+// certificate an HTTPS, TLS-wrapped TCP or mail check saw, a mail server's
+// greeting, a ping's loss and round trip, a UDP check's last reply and an NTP
+// server's offset and stratum, read from the newest result that carries the
+// type's metrics. SIP facts come from
 // lib/sip-metrics.ts (sipFacts); components/monitors/detail/ServerFactRows.tsx
 // renders both. Empty when the type has nothing to add.
 export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFact[] {
@@ -140,6 +144,18 @@ export function serverFacts(monitor: Monitor, results: CheckResult[]): ServerFac
       rows.push({ key: 'tls', label: 'TLS', value: tcpMetrics?.tls_version || 'Enabled' });
     }
     const cert = certificateFact(tcpMetrics?.tls, cfg?.tls_min_days_valid);
+    if (cert) rows.push(cert);
+  }
+  if (isMailType(monitor.type)) {
+    const kind = monitor.type;
+    const cfg = monitor.config as MailServerConfig | undefined;
+    const latest = results.find((r) => Boolean((r.metrics_data as MailMetricsEnvelope | undefined)?.[kind]));
+    const mail = (latest?.metrics_data as MailMetricsEnvelope | undefined)?.[kind];
+    if (mail?.banner) rows.push({ key: 'banner', label: 'Greeting', value: mail.banner });
+    if (cfg?.security && cfg.security !== 'none') {
+      rows.push({ key: 'tls', label: 'TLS', value: mail?.tls_version || (cfg.security === 'starttls' ? 'STARTTLS' : 'Enabled') });
+    }
+    const cert = certificateFact(mail?.tls, cfg?.tls_min_days_valid);
     if (cert) rows.push(cert);
   }
   if (monitor.type === 'http') {

@@ -125,6 +125,9 @@ export const MONITORS_PAGE: DocPage = {
             ["`websocket`", "WebSocket upgrade and optional message exchange", "Yes"],
             ["`prometheus`", "PromQL instant query compared against a numeric threshold", "Yes"],
             ["`domain`", "[Domain registration expiry](#domain) through RDAP, with WHOIS as the fallback", "Yes"],
+            ["`smtp`", "[Mail server](#mail) greeting, `EHLO`, `STARTTLS` or TLS, and an optional `AUTH` login; never sends mail", "Yes"],
+            ["`imap`", "[Mailbox server](#mail) greeting, `CAPABILITY`, `STARTTLS` or TLS, and an optional `LOGIN`; never opens a mailbox", "Yes"],
+            ["`pop3`", "[Mailbox server](#mail) greeting, `CAPA`, `STLS` or TLS, and an optional `USER`/`PASS` login; never reads a message", "Yes"],
             ["`redis`", "Redis authentication, `PING`, and optional role", "Yes"],
             ["`postgres`", "PostgreSQL connect and optional query assertion", "Yes"],
             ["`mysql`", "MySQL connect and optional query assertion", "Yes"],
@@ -351,6 +354,77 @@ export const MONITORS_PAGE: DocPage = {
           title: "SIP test calls are real calls",
           text:
             "Every check of an `INVITE` monitor places a real call that the carrier may bill: at the 60 s floor from three locations that is 4,320 calls a day, and `Run now` (one call per selected location) and `Test` dial too. With `call.media` every call holds at least 3 s, and 6 s with `expect: two_way`: about 3 or 6 billed seconds more per check on per-second billing, and `Run now` and `Test` also send test audio. A test-call monitor keeps its interval while `suspect` (no fast recheck), so that figure is an upper bound apart from `Run now` and `Test`. Call a dedicated test number that accepts as many concurrent calls as the monitor has locations, since concurrent calls to a single-channel number answer 486. Repeated authentication failures from several locations every minute can get the probes' addresses banned by a carrier's fail2ban. There is no per-tenant call budget or run-now cooldown yet; the interval floor, the tenant-admin gate and the workers' `SIP_CALL_*` settings are the limits. In the operator UI the form's `Test call (INVITE)` method is offered to tenant admins only and shows this estimate (calls a day across the monitor's locations) next to the call settings; test-call monitors carry a `CALL` type badge instead of `SIP` in monitor lists (status pages keep `SIP` and show the monitor's SIP server, `host`, never the number it calls); `Test call` and the monitor page's `Run check` ask for confirmation before dialing; and for anyone but a tenant admin `Run check`, `Pause`/`Resume` and `Clone` are hidden and the settings are read-only.",
+        },
+      ],
+    },
+    {
+      id: "mail",
+      title: "SMTP, IMAP, and POP3",
+      intro:
+        "A mail server monitor checks that a server answers its protocol, upgrades to TLS when asked, and, with credentials, accepts a login. A check stops there: it never sends mail (no `MAIL`, `RCPT` or `DATA`), never selects or examines a mailbox, and never lists, retrieves or deletes a message, so it leaves nothing on the server.",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Field", "Purpose"],
+          rows: [
+            ["`host`", "Required. Hostname or IP address of the server."],
+            ["`port`", "Optional. Defaults by type and `security`: SMTP 25 (`none`), 587 (`starttls`), 465 (`tls`); IMAP 143, 143, 993; POP3 110, 110, 995."],
+            ["`security`", "Required. `none` (cleartext throughout), `starttls` (upgrade in-band with `STARTTLS`, or `STLS` for POP3; the server must advertise it, and the check fails rather than continue in cleartext), or `tls` (TLS from the first byte)."],
+            ["`tls_skip_verify`", "Accept a self-signed or mismatched certificate. Needs `starttls` or `tls`, like the next two fields."],
+            ["`tls_server_name`", "The name sent as SNI and verified in the certificate; defaults to `host`."],
+            ["`tls_min_days_valid`", "Open a [`tls_expiry` alert](/docs/alerting/#host-and-mesh) when the earliest-expiring certificate of the presented chain has fewer days left; the check itself still passes, as for TCP. A TLS session that yields no certificate fails the check with `tls: missing certificate info`."],
+            ["`username`, `password`", "Optional login, set together. `password` is a [protected secret](#secrets). Credentials need `starttls` or `tls`: with `security: none` the API refuses them unless `allow_plaintext_auth` is also `true`."],
+            ["`allow_plaintext_auth`", "Only with `security: none`: send the login in cleartext anyway. Refused with any other `security`."],
+            ["`ehlo_name` (SMTP)", "The name sent in `EHLO` and `HELO`: a hostname or an address literal such as `[192.0.2.1]`. Defaults to `probara.invalid`."],
+            ["`expect_banner` (SMTP)", "Text, at most 256 bytes, that the `220` greeting must contain."],
+          ],
+        },
+        {
+          type: "definitions",
+          items: [
+            {
+              term: "SMTP",
+              description:
+                "The greeting must be `220`; any other code fails the check (\"server refused the session\"). The check sends `EHLO`, falling back to `HELO` when the server answers `EHLO` with a `5xx` (a `HELO` session advertises nothing, so `starttls` and a login then fail as not advertised). With `starttls` it sends `STARTTLS`, requires `220`, completes the handshake and sends `EHLO` again. With credentials it uses `AUTH PLAIN`, or `AUTH LOGIN` when `PLAIN` is not advertised, and requires `235`; `535` and other `5xx` answers read \"authentication rejected\". Then `QUIT`.",
+            },
+            {
+              term: "IMAP",
+              description:
+                "The greeting must be `* OK` or `* PREAUTH`; `* BYE` and anything else fail. The check sends `CAPABILITY`, then `STARTTLS` when asked (it must be advertised, and is not possible after `PREAUTH`) followed by `CAPABILITY` again. With credentials it sends `LOGIN`, as quoted strings, or as a literal for a value outside 7-bit ASCII; a `NO` reads \"authentication rejected\". It never sends `LOGIN` while the server advertises `LOGINDISABLED` on the connection, and fails saying so. A `PREAUTH` server is already signed in, so no login is attempted and the result records `preauth`. Then `LOGOUT`.",
+            },
+            {
+              term: "POP3",
+              description:
+                "The greeting must be `+OK`. The check sends `CAPA`; a server that answers `-ERR` (one from before RFC 2449) is tolerated, and with `starttls` it is then sent `STLS` anyway, its answer deciding. A server whose `CAPA` list lacks `STLS` fails as not advertised. With credentials it sends `USER` and `PASS`; a `-ERR` reads \"authentication rejected\". Then `QUIT`, which leaves the maildrop untouched.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "Every result records `metrics_data.smtp`, `metrics_data.imap` or `metrics_data.pop3`: `host`, `port`, `security`, `banner` (the greeting, at most 256 bytes), `capabilities` (the last list the server sent, after the TLS upgrade when there was one, at most 64 entries), `tls` (the certificate, recorded under `tls_skip_verify` too, where the [`tls_expiry` alert](/docs/alerting/#host-and-mesh) and status pages read it), `tls_version`, `authenticated` (only when a login was attempted), `preauth` (IMAP), and the step timings `connect_ms`, `greeting_ms`, `tls_ms` and `auth_ms`. A failure keeps what was measured before it, so a rejected login still records the certificate. Latency runs from the connection attempt to the last step before the goodbye. The monitor page's Server panel shows the greeting, the TLS version and the certificate.",
+        },
+        {
+          type: "list",
+          items: [
+            "A failure names its step: `greeting: timed out (check timeout 10s)`, `STARTTLS not advertised`, `authentication rejected: 535 5.7.8 …`. Server text in a message is stripped of control characters, cut at 200 characters, and has the password, and its base64 forms, replaced by `***`.",
+            "Every read and write runs under the check's timeout. A server line longer than 8,192 bytes, or more than 64 KiB read in one check, fails the check at that step. The goodbye (`QUIT`, `LOGOUT`) waits at most 2 seconds and is skipped once the session is broken.",
+            "A server that sends data after its `STARTTLS` go-ahead and before the handshake fails the check: those bytes were never protected.",
+            "Dialing follows the worker's [network policy](/docs/security/#ssrf-network-policy); a refused address is an `error`, not a failure. A configuration the worker refuses (credentials over cleartext without `allow_plaintext_auth`) is an `error` too.",
+          ],
+        },
+        {
+          type: "callout",
+          tone: "info",
+          title: "Known limits",
+          text:
+            "There is no opportunistic STARTTLS: `starttls` requires the upgrade, `none` never attempts it. SMTP logs in with `PLAIN` or `LOGIN` only (no `CRAM-MD5`, `XOAUTH2` or other SASL mechanism), IMAP with `LOGIN` only (no `AUTHENTICATE`), POP3 with `USER`/`PASS` only (no `APOP`, no `AUTH`). There is no private CA field as on TCP monitors (`tls_ca_pem`): a certificate from a private CA needs `tls_skip_verify`. TLS 1.2 is the minimum version. A private-location worker that predates these types runs none of their checks (it logs `Unknown monitor type` and reports nothing, so the monitor's state from that location goes stale); upgrade location workers before assigning them.",
+        },
+        {
+          type: "code",
+          language: "json",
+          code:
+            '{\n  "host": "imap.example.com",\n  "security": "tls",\n  "tls_min_days_valid": 14,\n  "username": "monitor@example.com",\n  "password": "secret"\n}',
         },
       ],
     },
@@ -746,7 +820,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, the SIP digest `password` (also used for INVITE test calls), the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
+            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, the SIP digest `password` (also used for INVITE test calls), the SMTP, IMAP and POP3 login `password`, the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
         },
         {
           type: "list",

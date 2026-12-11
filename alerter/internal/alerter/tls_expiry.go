@@ -27,7 +27,7 @@ type tlsExpiryConfig struct {
 }
 
 // evaluateTLSExpiry compares each monitor's latest recorded certificate expiry
-// (an HTTPS, SIP-over-TLS or TLS-wrapped TCP check's, located through
+// (from every type listed in tlscert.MetricsPaths, located through
 // shared/tlscert; the earliest across the presented chain, tlscert.Expiry)
 // against its tls_min_days_valid threshold and opens or resolves a tls_expiry
 // alert. Like latency anomalies and host metrics, this is orthogonal to the

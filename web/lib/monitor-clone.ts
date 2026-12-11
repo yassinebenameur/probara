@@ -24,6 +24,7 @@ import {
   DomainMonitorConfig,
   UDPMonitorConfig,
   NTPMonitorConfig,
+  SMTPMonitorConfig,
 } from './types';
 
 function cloneObject<T>(value: T): T {
@@ -89,6 +90,17 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
       // ever comes back masked, so the clone re-enters it.
       const fallback: SIPMonitorConfig = { host: '', port: 5060, transport: 'udp' };
       const cfg = cloneObject((monitor.config as SIPMonitorConfig | undefined) || fallback);
+      delete cfg.password;
+      return cfg;
+    }
+    case 'smtp':
+    case 'imap':
+    case 'pop3': {
+      // Every non-secret field carries over (host, security, TLS settings,
+      // the username). The password only ever comes back masked, so the
+      // clone re-enters it.
+      const fallback: SMTPMonitorConfig = { host: '', security: 'tls' };
+      const cfg = cloneObject((monitor.config as SMTPMonitorConfig | undefined) || fallback);
       delete cfg.password;
       return cfg;
     }

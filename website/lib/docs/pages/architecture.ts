@@ -57,7 +57,7 @@ export const ARCHITECTURE_PAGE: DocPage = {
             ],
             [
               "`worker/`",
-              "HTTP, ping, DNS, gRPC, SIP, TCP, database, broker, WebSocket, Prometheus query, and synthetic execution",
+              "HTTP, ping, DNS, gRPC, SIP, TCP, mail server (SMTP, IMAP, POP3), database, broker, WebSocket, Prometheus query, and synthetic execution",
               "Application CRUD. Check execution never touches PostgreSQL; only platform workers' optional notification and AI consumers and the AI triage relay write to it (private-location workers get no database credentials)",
             ],
             [

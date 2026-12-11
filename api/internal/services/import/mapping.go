@@ -285,6 +285,11 @@ func (s *Service) detectAndSuggestTypes(rows []models.ImportRow, mapping models.
 		"domain_expiry": "domain",
 		"domain-expiry": "domain",
 		"sntp":          "ntp",
+		// Mail server aliases
+		"smtps": "smtp",
+		"imaps": "imap",
+		"pop":   "pop3",
+		"pop3s": "pop3",
 	}
 
 	for _, row := range rows {

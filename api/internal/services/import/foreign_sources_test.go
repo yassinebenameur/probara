@@ -15,7 +15,7 @@ func TestBetterStack_SkipReasonsAndSemantics(t *testing.T) {
 	preview := previewOf(t, "Better Stack")
 
 	for name, fragment := range map[string]string{
-		"Mail relay":     "SMTP server check would degrade",
+		"Mail relay":     "recreate it as an smtp monitor",
 		"Signup journey": "Playwright scenario",
 		"StatsD UDP":     "UDP check is not translated",
 		"Retired":        "group would have been empty",

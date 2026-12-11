@@ -1,4 +1,5 @@
 import { formatLatency, formatRelativeTime } from './format';
+import { isMailType, mailDefaultPort } from './monitor-form/mail';
 import { sipCallTarget } from './sip-config';
 import { sortRows } from './sort';
 import { CheckResult, HTTPDisplayValue, Monitor, MonitorState, MonitorType, SIPMonitorConfig } from './types';
@@ -219,6 +220,10 @@ export function monitorTargetLabel(type?: MonitorType | string): string {
       return 'SIP target';
     case 'domain':
       return 'domain';
+    case 'smtp':
+    case 'imap':
+    case 'pop3':
+      return 'server';
     default:
       return 'endpoint';
   }
@@ -294,8 +299,9 @@ export function sortBySeverity<T>(
 
 /**
  * The address a monitor checks, as shown under its name: the URL for HTTP,
- * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC, TCP and
- * UDP (and NTP on a port other than 123),
+ * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC, TCP,
+ * UDP (and NTP on a port other than 123) and mail servers (with the port the
+ * worker dials when none is set),
  * who a SIP test call rings (`number@domain`), the watched name for a domain
  * monitor, the host for everything else. Null when the type has no target (push,
  * group, agent without a host).
@@ -321,6 +327,10 @@ export function monitorTarget(monitor: Pick<Monitor, 'type' | 'config'>): string
     }
     if (monitor.type === 'ntp' && host) {
       return config.port && config.port !== 123 ? `${host}:${config.port}` : host;
+    }
+    if (isMailType(monitor.type) && host) {
+      const port = (config.port as number | undefined) || mailDefaultPort(monitor.type, config.security as string | undefined);
+      return host.includes(':') && !host.startsWith('[') ? `[${host}]:${port}` : `${host}:${port}`;
     }
     if (monitor.type === 'sip' && host) {
       // A test call reads as who it rings (number@domain, or the target

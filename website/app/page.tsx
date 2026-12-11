@@ -14,9 +14,12 @@ import {
   FileHeart,
   GitBranch,
   Globe2,
+  Inbox,
   KeyRound,
   Leaf,
   LockKeyhole,
+  Mail,
+  MailOpen,
   MapPin,
   MessageSquare,
   MonitorSmartphone,
@@ -40,7 +43,7 @@ import { SiteHeader } from '@/components/SiteHeader';
 
 const dataPlate = [
   ['Type', 'Self-hosted blackbox monitor'],
-  ['Protocols', '21 monitor types'],
+  ['Protocols', '24 monitor types'],
   ['Transport', 'NATS JetStream'],
   ['State', 'PostgreSQL'],
   ['Deploy', 'Docker Compose · Helm'],
@@ -70,6 +73,9 @@ const monitorGroups = [
       { name: 'NTP', icon: Clock },
       { name: 'SIP', icon: Send },
       { name: 'Domain expiry', icon: CalendarClock },
+      { name: 'SMTP', icon: Mail },
+      { name: 'IMAP', icon: Inbox },
+      { name: 'POP3', icon: MailOpen },
     ],
   },
   {
@@ -156,7 +162,7 @@ export default function HomePage() {
         <section className="signal-strip" aria-label="Platform highlights">
           <div className="signal-strip__inner">
             <div className="signal-stat">
-              <strong>21</strong>
+              <strong>24</strong>
               <span>monitor types across web, network, data, hosts, and journeys</span>
             </div>
             <div className="signal-stat">
@@ -359,7 +365,7 @@ export default function HomePage() {
         <section className="monitor-section" id="monitoring">
           <div className="section-shell monitor-layout">
             <div className="monitor-layout__sticky">
-              <span className="section-kicker">21 monitor types</span>
+              <span className="section-kicker">24 monitor types</span>
               <h2 className="section-heading">
                 Check the protocol, <em>not a proxy for it.</em>
               </h2>

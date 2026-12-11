@@ -1,8 +1,8 @@
 // Package tlscert owns the certificate snapshot checks record in
 // check_results.metrics_data and, more importantly, WHERE in metrics_data it
 // lives. A check that completes a TLS handshake writes an Info under its own
-// envelope key: {"http": {"tls": …}} for http, {"sip": {"tls": …}} for sip,
-// {"tcp": {"tls": …}} for TLS-wrapped TCP.
+// envelope key, {"<type>": {"tls": …}}, for every type listed in
+// MetricsPaths.
 //
 // A snapshot also carries the earliest expiry of the presented chain
 // (chain_not_after, chain_min_days, chain_expiring_subject): the leaf and the
@@ -222,6 +222,9 @@ var MetricsPaths = [][]string{
 	{"http", "tls"},
 	{"sip", "tls"},
 	{"tcp", "tls"},
+	{"smtp", "tls"},
+	{"imap", "tls"},
+	{"pop3", "tls"},
 }
 
 // SQLExpr returns a jsonb expression selecting the certificate object of the

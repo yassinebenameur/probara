@@ -46,11 +46,12 @@ SLA reports come in the same install.
 
 ### Checks
 
-Probara has 21 monitor types. **Web:** HTTP (status, body, header and JSON
+Probara has 24 monitor types. **Web:** HTTP (status, body, header and JSON
 assertions, phase timings, TLS-expiry alerts), multi-step API journeys,
 headless-browser journeys, WebSocket and gRPC health. **Network:** ping, DNS,
-TCP, UDP request/reply, NTP servers (offset, stratum), SIP and domain
-registration expiry (RDAP, with WHOIS as the fallback).
+TCP, UDP request/reply, NTP servers (offset, stratum), SIP, domain
+registration expiry (RDAP, with WHOIS as the fallback) and mail servers
+(SMTP, IMAP, POP3: greeting, STARTTLS or TLS, optional login).
 **Data:** Redis, PostgreSQL, MySQL, MongoDB and a message broker
 (RabbitMQ). **Other:** host agent (OpenTelemetry), Prometheus query
 thresholds, push heartbeats and groups. Checks run every 10 seconds to every
@@ -189,10 +190,10 @@ Checked against each project's public repository, docs and pricing pages on
 - **Global reach out of the box.** The SaaS tools check from public regions
   with nothing to deploy. Probara checks only from where you run a worker.
 - **Footprint and breadth.** Uptime Kuma is a single Node.js process. It
-  covers more protocols (SQL Server, Oracle, MQTT, Kafka, SNMP, SMTP and
-  others) and links to 90+ notification services, where Probara has 9
-  channels. Gatus is one binary configured in YAML. A default Probara Helm
-  install requests about 2 CPU and 3.4 Gi with local AI, or about 1 CPU and
+  covers more protocols (SQL Server, Oracle, MQTT, Kafka, SNMP and others)
+  and links to 90+ notification services, where Probara has 9 channels.
+  Gatus is one binary configured in YAML. A default Probara Helm install
+  requests about 2 CPU and 3.4 Gi with local AI, or about 1 CPU and
   1.4 Gi without it.
 - **On-call and status-page extras.** Better Stack includes on-call
   scheduling and phone alerts; Probara hands paging to PagerDuty or Opsgenie.
