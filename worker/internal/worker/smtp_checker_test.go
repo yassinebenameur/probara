@@ -165,8 +165,14 @@ func TestSMTPChecker_StartTLSInjectionRefused(t *testing.T) {
 	res := NewSMTPChecker(false, nil).Check(context.Background(), mailConfig(t, srv, map[string]any{
 		"security": "starttls", "tls_skip_verify": true,
 	}), 5)
-	if res.Status != "failure" || errText(res.ErrorMessage) != "STARTTLS: server sent data before the TLS handshake" {
-		t.Fatalf("status = %s (%s)", res.Status, errText(res.ErrorMessage))
+	// The injected bytes race the client's handshake: they are either still
+	// buffered when the upgrade starts (refused by name) or reach the TLS
+	// handshake as raw bytes and break it. Both refuse the session; neither
+	// reads them as a protected reply.
+	msg := errText(res.ErrorMessage)
+	if res.Status != "failure" || (msg != "STARTTLS: server sent data before the TLS handshake" &&
+		!strings.HasPrefix(msg, "STARTTLS: TLS handshake: ")) {
+		t.Fatalf("status = %s (%s)", res.Status, msg)
 	}
 }
 
