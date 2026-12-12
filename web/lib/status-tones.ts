@@ -193,6 +193,13 @@ export function thresholdTone(value: number | null | undefined, warn?: number, m
 }
 
 /**
+ * The warning window, in days, for an expiry whose monitor sets none: the
+ * API's default min_days_valid for domains, and the inventory's for
+ * certificates whose monitors leave tls_min_days_valid unset.
+ */
+export const EXPIRY_WARN_DEFAULT_DAYS = 30;
+
+/**
  * Days left before an expiry (a domain registration) against its warning
  * window: bad once expired, warn inside the window, good beyond it. Matches
  * when the alerter opens a domain_expiry alert.

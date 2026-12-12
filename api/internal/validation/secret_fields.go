@@ -262,6 +262,15 @@ func ValidateMergedSecretPairs(monitorType models.MonitorType, config json.RawMe
 			return nil
 		}
 		return validateSyntheticVariables(cfg.Variables, cfg.SecretVariables)
+	case models.MonitorTypeSSH:
+		// A kept stored password beside a newly submitted key (or the
+		// reverse), or a kept credential with the username removed, only
+		// shows once the stored secrets are merged in.
+		var cfg sharedmodels.SSHMonitorConfig
+		if err := json.Unmarshal(config, &cfg); err != nil {
+			return nil
+		}
+		return cfg.Validate()
 	}
 	return nil
 }

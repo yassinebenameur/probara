@@ -1,7 +1,8 @@
 import dagre from 'dagre';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import { DependencyGraph, DependencyMonitor, MonitorState } from '@/lib/types';
-import { EDGE_COLORS, GROUP_NODE_HEIGHT, NODE_HEIGHT, NODE_WIDTH, styleEdge } from './graphTheme';
+import { DependencyGraph, DependencyGraphNode, MonitorState } from '@/lib/types';
+import { NO_OVERLAY, sameOverlay, type NodeOverlay } from '@/lib/dependency-map';
+import { EDGE_COLORS, GROUP_NODE_HEIGHT, NODE_HEIGHT, NODE_WIDTH, restyleEdge, styleEdge } from './graphTheme';
 
 // Graphs at or below this node count default to the classic show-everything
 // overview; above it the canvas opens focused on the most interesting service.
@@ -27,7 +28,10 @@ export function isGroupId(id: string): boolean {
 }
 
 export type MonitorNodeData = {
-  monitor: DependencyMonitor;
+  /** The latest data for the monitor (patched in place on live refresh). */
+  monitor: DependencyGraphNode;
+  /** Root cause, impact and filter-context marks (patched like `monitor`). */
+  overlay: NodeOverlay;
   // Neighbors that exist in the full graph but are outside the focused view;
   // rendered as the ◂ / ▸ expand chips on the card.
   hiddenIn: number;
@@ -42,6 +46,8 @@ export type GroupNodeData = {
   hiddenCount: number;
   downCount: number;
   warnCount: number;
+  /** The folded monitors, so live refreshes can recount their states. */
+  memberIds: string[];
 } & Record<string, unknown>;
 
 export type MonitorFlowNode = Node<MonitorNodeData, 'monitor'>;
@@ -49,7 +55,7 @@ export type GroupFlowNode = Node<GroupNodeData, 'depGroup'>;
 export type AppNode = MonitorFlowNode | GroupFlowNode;
 
 export interface Adjacency {
-  byId: Map<string, DependencyMonitor>;
+  byId: Map<string, DependencyGraphNode>;
   /** id -> monitors that depend on it (edge {from,to} means "from depends on to") */
   dependentsOf: Map<string, string[]>;
   /** id -> monitors it depends on */
@@ -82,15 +88,18 @@ function stateRank(state?: MonitorState): number {
 }
 
 export interface RailEntry {
-  monitor: DependencyMonitor;
+  monitor: DependencyGraphNode;
   dependents: number;
   dependencies: number;
 }
 
-// Down services first, then suspect/degraded, then busiest by degree.
-export function sortForRail(adj: Adjacency): RailEntry[] {
+// Down services first, then suspect/degraded, then busiest by degree. The
+// rail reads live data (`live`), which re-sorts it without touching the
+// layout.
+export function sortForRail(adj: Adjacency, live?: ReadonlyMap<string, DependencyGraphNode>): RailEntry[] {
   const entries: RailEntry[] = [];
-  for (const monitor of adj.byId.values()) {
+  for (const node of adj.byId.values()) {
+    const monitor = live?.get(node.id) ?? node;
     entries.push({
       monitor,
       dependents: adj.dependentsOf.get(monitor.id)?.length ?? 0,
@@ -115,10 +124,15 @@ export interface FlowInput {
   /** groupNodeId -> how many of its monitors have been revealed */
   expandedCounts: Record<string, number>;
   /** edgeless monitors placed on the canvas via the picker */
-  extraNodes: DependencyMonitor[];
+  extraNodes: DependencyGraphNode[];
+  /**
+   * Monitors that must be on the canvas and never fold into a group node:
+   * the selected incident's impact path. Revealed around the focus.
+   */
+  pinnedIds?: ReadonlySet<string>;
 }
 
-function worstTone(monitors: DependencyMonitor[]): 'down' | 'suspect' | 'default' {
+function worstTone(monitors: DependencyGraphNode[]): 'down' | 'suspect' | 'default' {
   let tone: 'down' | 'suspect' | 'default' = 'default';
   for (const m of monitors) {
     if (m.current_state === 'down') return 'down';
@@ -162,6 +176,7 @@ export function buildFlowGraph(adj: Adjacency, input: FlowInput): { nodes: AppNo
     };
     revealed.add(focusId);
     addNeighbors(focusId);
+    for (const id of input.pinnedIds ?? []) if (adj.byId.has(id)) revealed.add(id);
     const pending = new Set(input.expandedFrom);
     let progress = true;
     while (progress) {
@@ -189,6 +204,7 @@ export function buildFlowGraph(adj: Adjacency, input: FlowInput): { nodes: AppNo
   const anchored = new Set<string>(input.expandedFrom);
   if (focusId) anchored.add(focusId);
   for (const m of extras) anchored.add(m.id);
+  for (const id of input.pinnedIds ?? []) anchored.add(id);
   const isLeaf = (id: string) => visDegree.get(id) === 1 && !anchored.has(id);
 
   const hidden = new Set<string>();
@@ -234,6 +250,7 @@ export function buildFlowGraph(adj: Adjacency, input: FlowInput): { nodes: AppNo
             hiddenCount: folded.length,
             downCount: folded.filter((m) => m.current_state === 'down').length,
             warnCount: folded.filter((m) => m.current_state === 'suspect' || m.current_state === 'degraded').length,
+            memberIds: folded.map((m) => m.id),
           },
         });
         groupEdges.push(
@@ -263,7 +280,7 @@ export function buildFlowGraph(adj: Adjacency, input: FlowInput): { nodes: AppNo
       // onlyRenderVisibleElements has not mounted (and thus not measured).
       width: NODE_WIDTH,
       height: NODE_HEIGHT,
-      data: { monitor, hiddenIn, hiddenOut, isFocus: id === focusId, lowDetail },
+      data: { monitor, overlay: NO_OVERLAY, hiddenIn, hiddenOut, isFocus: id === focusId, lowDetail },
     });
   }
 
@@ -344,4 +361,59 @@ export function buildFlowGraph(adj: Adjacency, input: FlowInput): { nodes: AppNo
   }
 
   return { nodes, edges: [...realEdges, ...groupEdges] };
+}
+
+// ── Live refresh: patch the laid-out graph in place ──────────────────────
+// A refresh that leaves the node and edge sets alone (lib/dependency-map
+// planGraphRefresh) never re-runs the layout above: these swap the data the
+// cards and edges draw from and keep positions, selection and everything
+// React Flow tracks. Unchanged nodes and edges keep their objects, so only
+// the cards whose data moved re-render.
+
+function countStates(ids: readonly string[], live: ReadonlyMap<string, DependencyGraphNode>) {
+  let down = 0;
+  let warn = 0;
+  for (const id of ids) {
+    const state = live.get(id)?.current_state;
+    if (state === 'down') down++;
+    else if (state === 'suspect' || state === 'degraded') warn++;
+  }
+  return { down, warn };
+}
+
+export function patchFlowNodes(
+  nodes: AppNode[],
+  live: ReadonlyMap<string, DependencyGraphNode>,
+  overlays: ReadonlyMap<string, NodeOverlay>
+): AppNode[] {
+  let changed = false;
+  const next = nodes.map((node): AppNode => {
+    if (node.type === 'depGroup') {
+      const data = node.data as GroupNodeData;
+      const { down, warn } = countStates(data.memberIds, live);
+      if (down === data.downCount && warn === data.warnCount) return node;
+      changed = true;
+      return { ...node, data: { ...data, downCount: down, warnCount: warn } } as GroupFlowNode;
+    }
+    const data = node.data as MonitorNodeData;
+    const monitor = live.get(node.id) ?? data.monitor;
+    const overlay = overlays.get(node.id) ?? NO_OVERLAY;
+    if (monitor === data.monitor && sameOverlay(overlay, data.overlay)) return node;
+    changed = true;
+    return { ...node, data: { ...data, monitor, overlay } } as MonitorFlowNode;
+  });
+  return changed ? next : nodes;
+}
+
+/** Recolours monitor-to-monitor edges for their upstream's current state. */
+export function restyleFlowEdges(edges: Edge[], live: ReadonlyMap<string, DependencyGraphNode>): Edge[] {
+  let changed = false;
+  const next = edges.map((edge) => {
+    const state = live.get(edge.target)?.current_state;
+    if (state === undefined) return edge;
+    const styled = restyleEdge(edge, state);
+    if (styled !== edge) changed = true;
+    return styled;
+  });
+  return changed ? next : edges;
 }

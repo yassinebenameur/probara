@@ -218,6 +218,28 @@ func Extract(raw json.RawMessage) *Info {
 	return &info
 }
 
+// ExtractTop is Extract over a metrics_data document whose top level the
+// caller already decoded (tlscert.TopLevel), so a reader of several snapshots
+// parses it once.
+func ExtractTop(top map[string]json.RawMessage) *Info {
+	for _, path := range MetricsPaths {
+		envelope, ok := top[path[0]]
+		if !ok {
+			continue
+		}
+		obj := lookupPath(envelope, path[1:])
+		if obj == nil {
+			continue
+		}
+		var info Info
+		if err := json.Unmarshal(obj, &info); err != nil {
+			return nil
+		}
+		return &info
+	}
+	return nil
+}
+
 // lookupPath walks path through nested objects and returns the value there
 // when it is a JSON object, matching jsonb's #> plus the jsonb_typeof guard.
 func lookupPath(raw json.RawMessage, path []string) json.RawMessage {

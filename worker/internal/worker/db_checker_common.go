@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yassinebenameur/probara/shared/models"
+	"github.com/yassinebenameur/probara/shared/tlscert"
 )
 
 // evaluateValueAssertion compares an observed value (stringified) against an
@@ -143,6 +144,9 @@ type dbMetrics struct {
 	// check-result status pipeline only knows success/failure/error, so this
 	// deliberately does not change the status.
 	LatencyWarnMs *int64 `json:"latency_warn_ms,omitempty"`
+	// TLS is the server certificate of a TLS connection (redis, postgres,
+	// mysql, mongodb, rabbitmq; shared/tlscert lists each <type>.tls path).
+	TLS *tlscert.Info `json:"tls,omitempty"`
 }
 
 // dbLatencyResult finishes a round trip that reached the server: it applies

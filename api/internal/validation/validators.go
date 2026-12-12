@@ -364,7 +364,6 @@ func (v *GRPCConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid grpc config: %w", err)
 	}
-
 	host := strings.TrimSpace(config.Host)
 	if host == "" {
 		return fmt.Errorf("host is required")
@@ -405,6 +404,19 @@ func (v *TCPConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	return config.Validate()
 }
 
+// SSHConfigValidator validates SSH monitor configuration
+type SSHConfigValidator struct{}
+
+// ValidateConfig validates SSH monitor config
+func (v *SSHConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
+	var config sharedmodels.SSHMonitorConfig
+	if err := json.Unmarshal(configRaw, &config); err != nil {
+		return fmt.Errorf("invalid ssh config: %w", err)
+	}
+	// The worker applies the same rules (shared struct).
+	return config.Validate()
+}
+
 // WebSocketConfigValidator validates WebSocket monitor configuration
 type WebSocketConfigValidator struct{}
 
@@ -414,7 +426,6 @@ func (v *WebSocketConfigValidator) ValidateConfig(configRaw json.RawMessage) err
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		return fmt.Errorf("invalid websocket config: %w", err)
 	}
-
 	rawURL := strings.TrimSpace(config.URL)
 	if rawURL == "" {
 		return fmt.Errorf("url is required")

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/yassinebenameur/probara/shared/models"
 )
 
 type monitorPresenter interface {
@@ -57,8 +59,26 @@ func newMonitorPresenters() map[string]monitorPresenter {
 		"tcp": regularMonitorPresenter{
 			urlExtractor: extractHostPortTarget,
 		},
+		"smtp": regularMonitorPresenter{
+			urlExtractor: mailTargetExtractor(models.MonitorTypeSMTP),
+		},
+		"imap": regularMonitorPresenter{
+			urlExtractor: mailTargetExtractor(models.MonitorTypeIMAP),
+		},
+		"pop3": regularMonitorPresenter{
+			urlExtractor: mailTargetExtractor(models.MonitorTypePOP3),
+		},
+		"ssh": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
 		"domain": regularMonitorPresenter{
 			urlExtractor: func(configJSON []byte) string { return extractConfigString(configJSON, "domain") },
+		},
+		"udp": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
+		},
+		"ntp": regularMonitorPresenter{
+			urlExtractor: extractHostPortTarget,
 		},
 		"agent": regularMonitorPresenter{
 			urlExtractor: func(_ []byte) string { return "System Agent" },
@@ -119,7 +139,7 @@ func extractSIPTarget(configJSON []byte) string {
 }
 
 // extractHostPortTarget renders a "host:port" target for raw connect checks
-// (TCP), falling back to just the host when no port is configured.
+// (TCP, UDP, NTP), falling back to just the host when no port is configured.
 func extractHostPortTarget(configJSON []byte) string {
 	var config map[string]interface{}
 	if err := json.Unmarshal(configJSON, &config); err != nil {
@@ -137,4 +157,25 @@ func extractHostPortTarget(configJSON []byte) string {
 	}
 
 	return fmt.Sprintf("%s:%d", host, int(port))
+}
+
+// mailTargetExtractor renders a mail monitor's public target: "host:port",
+// with the port the worker dials when none is set (models.MailDefaultPort).
+// The username never appears: monitor.URL is public on every page.
+func mailTargetExtractor(kind models.MonitorType) func([]byte) string {
+	return func(configJSON []byte) string {
+		var config struct {
+			Host     string `json:"host"`
+			Port     int    `json:"port"`
+			Security string `json:"security"`
+		}
+		if err := json.Unmarshal(configJSON, &config); err != nil || strings.TrimSpace(config.Host) == "" {
+			return ""
+		}
+		port := config.Port
+		if port <= 0 {
+			port = models.MailDefaultPort(kind, config.Security)
+		}
+		return net.JoinHostPort(strings.TrimSpace(config.Host), fmt.Sprint(port))
+	}
 }

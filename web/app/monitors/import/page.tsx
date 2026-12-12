@@ -15,6 +15,7 @@ import { FOCUS_RING } from '@/components/ui/focus';
 import { sortRows, type SortState, type SortValue } from '@/lib/sort';
 import { previewImport, executeImport } from '@/lib/api';
 import { monitorTypeLabel } from '@/lib/monitor-type-labels';
+import { mailDefaultPort } from '@/lib/monitor-form/mail';
 import { IMPORT_SOURCES, derivedRows, importSourceFor, rowsToImport } from '@/lib/import-sources';
 import type {
   ImportPreviewResponse,
@@ -87,6 +88,7 @@ const SUPPORTED_TYPES = [
   { value: 'dns', description: 'DNS record checks' },
   { value: 'grpc', description: 'gRPC health checks' },
   { value: 'tcp', description: 'TCP connect (host:port) checks' },
+  { value: 'ssh', description: 'SSH handshake, host key pin + optional login checks' },
   { value: 'group', description: 'Group of monitors' },
   { value: 'agent', description: 'Heartbeat checks from installed agents' },
   { value: 'push', description: 'Token-based push heartbeat checks' },
@@ -96,11 +98,17 @@ const SUPPORTED_TYPES = [
   { value: 'redis', description: 'Redis connect + PING checks' },
   { value: 'postgres', description: 'PostgreSQL connect + query checks' },
   { value: 'mysql', description: 'MySQL connect + query checks' },
+  { value: 'mssql', description: 'SQL Server connect + query checks' },
   { value: 'mongodb', description: 'MongoDB connect + ping checks' },
   { value: 'rabbitmq', description: 'AMQP connect + auth checks' },
   { value: 'websocket', description: 'WebSocket connect + message checks' },
   { value: 'prometheus', description: 'PromQL query + numeric threshold checks' },
   { value: 'domain', description: 'Domain registration expiry (RDAP/WHOIS)' },
+  { value: 'udp', description: 'UDP request + expected reply checks' },
+  { value: 'ntp', description: 'NTP server offset + stratum checks' },
+  { value: 'smtp', description: 'SMTP greeting, STARTTLS/TLS and optional login' },
+  { value: 'imap', description: 'IMAP greeting, STARTTLS/TLS and optional login' },
+  { value: 'pop3', description: 'POP3 greeting, STLS/TLS and optional login' },
 ];
 
 // Step indicator component
@@ -318,7 +326,10 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       case 'dns':
         return resolve(row, 'host', 'host');
       case 'grpc':
-      case 'tcp': {
+      case 'tcp':
+      case 'udp':
+      case 'ntp':
+      case 'ssh': {
         const host = resolve(row, 'host', 'host');
         if (host === '-') return '-';
         const port = resolve(row, 'port', 'port');
@@ -331,6 +342,7 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       }
       case 'postgres':
       case 'mysql':
+      case 'mssql':
       case 'mongodb':
       case 'redis':
       case 'rabbitmq': {
@@ -341,6 +353,14 @@ function PreviewTable({ rows, mapping, typeMapping }: { rows: ImportRow[]; mappi
       }
       case 'domain':
         return getConfigValue(row, 'domain') ?? '-';
+      case 'smtp':
+      case 'imap':
+      case 'pop3': {
+        const host = getConfigValue(row, 'host');
+        if (!host) return '-';
+        const port = getConfigValue(row, 'port');
+        return `${host}:${port ?? mailDefaultPort(type, getConfigValue(row, 'security'))}`;
+      }
       case 'push':
         return getConfigValue(row, 'expected_interval_seconds')
           ? `every ${getConfigValue(row, 'expected_interval_seconds')}s`

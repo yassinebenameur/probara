@@ -244,10 +244,13 @@ func monitorTools() []spec {
 			PathDocs: map[string]string{"id": "Monitor ID."},
 		},
 		{
-			Name:        "get_dependency_graph",
-			Title:       "Get dependency graph",
-			Description: "The workspace's whole dependency graph: nodes (monitors with status) and edges from dependent to upstream.",
-			Method:      http.MethodGet, Route: "/monitors/dependency-graph",
+			Name:  "get_dependency_graph",
+			Title: "Get dependency graph",
+			Description: "The workspace's whole dependency graph: nodes (monitors with status, paused and maintenance state, tags, " +
+				"dependency suppression setting, open availability alert with its root cause and whether it is silenced, and " +
+				"how many silenced alerts name it as root cause), edges from dependent to upstream, and the workspace's " +
+				"dependency suppression policy.",
+			Method: http.MethodGet, Route: "/monitors/dependency-graph",
 		},
 		{
 			Name:  "suggest_dependencies",

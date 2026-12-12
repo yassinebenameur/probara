@@ -27,7 +27,7 @@ type tlsExpiryConfig struct {
 }
 
 // evaluateTLSExpiry compares each monitor's latest recorded certificate expiry
-// (an HTTPS, SIP-over-TLS or TLS-wrapped TCP check's, located through
+// (from every type listed in tlscert.MetricsPaths, located through
 // shared/tlscert; the earliest across the presented chain, tlscert.Expiry)
 // against its tls_min_days_valid threshold and opens or resolves a tls_expiry
 // alert. Like latency anomalies and host metrics, this is orthogonal to the
@@ -83,7 +83,8 @@ func (a *Alerter) evaluateTLSExpiry(ctx context.Context) error {
 	return a.resolveOrphanTLSExpiryAlerts(ctx, monitorIDs)
 }
 
-// loadTLSExpiryConfigs returns one config per enabled monitor whose
+// loadTLSExpiryConfigs returns one config per enabled monitor of a type
+// that alerts on its certificate (tlscert.ExpiryAlertTypes) whose
 // monitors.config carries a tls_min_days_valid threshold. Monitors in an
 // active maintenance window are excluded so planned work stays quiet.
 func (a *Alerter) loadTLSExpiryConfigs(ctx context.Context) ([]tlsExpiryConfig, error) {
@@ -92,9 +93,10 @@ func (a *Alerter) loadTLSExpiryConfigs(ctx context.Context) ([]tlsExpiryConfig, 
 		FROM monitors m
 		WHERE m.enabled = TRUE AND m.deleted_at IS NULL
 		  AND `+tenancy.LiveTenantSQL("m.tenant_id")+`
+		  AND m.type = ANY($1)
 		  AND m.config ? 'tls_min_days_valid'
 		  AND NOT `+maintenance.InMaintenancePredicate("m")+`
-	`)
+	`, pq.Array(tlscert.ExpiryAlertTypes))
 	if err != nil {
 		return nil, err
 	}

@@ -80,6 +80,13 @@ var typeIcons = map[models.MonitorType]string{
 	models.MonitorTypeWebSocket:        "repeat",
 	models.MonitorTypePrometheus:       "bar-chart-2",
 	models.MonitorTypeDomain:           "calendar",
+	models.MonitorTypeUDP:              "send",
+	models.MonitorTypeNTP:              "clock",
+	models.MonitorTypeSMTP:             "mail",
+	models.MonitorTypeIMAP:             "mail",
+	models.MonitorTypePOP3:             "mail",
+	models.MonitorTypeSSH:              "terminal",
+	models.MonitorTypeMSSQL:            "database",
 }
 
 // TypeIcon maps a monitor type to the feather-style icon name templates get

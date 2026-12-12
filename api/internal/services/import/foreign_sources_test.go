@@ -15,9 +15,9 @@ func TestBetterStack_SkipReasonsAndSemantics(t *testing.T) {
 	preview := previewOf(t, "Better Stack")
 
 	for name, fragment := range map[string]string{
-		"Mail relay":     "SMTP server check would degrade",
+		"Mail relay":     "recreate it as an smtp monitor",
 		"Signup journey": "Playwright scenario",
-		"StatsD UDP":     "UDP checks are not implemented",
+		"StatsD UDP":     "UDP check is not translated",
 		"Retired":        "group would have been empty",
 	} {
 		if skipped := skippedNamed(t, preview, name); !strings.Contains(skipped.Reason, fragment) {
@@ -223,8 +223,8 @@ func TestGatus_SkipReasonsAndThresholds(t *testing.T) {
 	for name, fragment := range map[string]string{
 		"closed-telnet":       "connection to fail",
 		"decommissioned-host": "DNS answer code other than NOERROR",
-		"syslog":              "UDP checks",
-		"bastion":             "SSH checks",
+		"syslog":              "UDP endpoint cannot be translated faithfully",
+		"bastion":             "recreate it as an ssh monitor",
 		"env-host":            "$API_HOST",
 		"sip-srv":             "record type SRV",
 		"ci-results":          "no heartbeat interval",

@@ -276,6 +276,8 @@ func (s *Service) detectAndSuggestTypes(rows []models.ImportRow, mapping models.
 		"amqp":       "rabbitmq",
 		"rabbit":     "rabbitmq",
 		"mariadb":    "mysql",
+		"sqlserver":  "mssql",
+		"sql_server": "mssql",
 		// WebSocket aliases
 		"ws":  "websocket",
 		"wss": "websocket",
@@ -284,6 +286,12 @@ func (s *Service) detectAndSuggestTypes(rows []models.ImportRow, mapping models.
 		"rdap":          "domain",
 		"domain_expiry": "domain",
 		"domain-expiry": "domain",
+		"sntp":          "ntp",
+		// Mail server aliases
+		"smtps": "smtp",
+		"imaps": "imap",
+		"pop":   "pop3",
+		"pop3s": "pop3",
 	}
 
 	for _, row := range rows {

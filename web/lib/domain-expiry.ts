@@ -1,14 +1,14 @@
 import { formatDate, pluralize } from './format';
-import { expiryDaysTone, type UptimeTone } from './status-tones';
+import { EXPIRY_WARN_DEFAULT_DAYS, expiryDaysTone, type UptimeTone } from './status-tones';
 import type { DomainInfo, DomainMonitorConfig } from './types';
 
 // What a domain monitor's latest check says, for the monitor page, the list's
 // detail panel and the form's test lookup. The snapshot is
 // metrics_data.domain (shared/domainexpiry Info).
 
-/** The warning window a monitor applies (30 days when unset, as the API does). */
+/** The warning window a monitor applies (EXPIRY_WARN_DEFAULT_DAYS when unset, as the API does). */
 export function domainWarnDays(config: DomainMonitorConfig | undefined): number {
-  return config?.min_days_valid ?? 30;
+  return config?.min_days_valid ?? EXPIRY_WARN_DEFAULT_DAYS;
 }
 
 /** Said wherever a registry known to publish no date is looked up. */

@@ -1,8 +1,9 @@
 // Package tlscert owns the certificate snapshot checks record in
 // check_results.metrics_data and, more importantly, WHERE in metrics_data it
 // lives. A check that completes a TLS handshake writes an Info under its own
-// envelope key: {"http": {"tls": …}} for http, {"sip": {"tls": …}} for sip,
-// {"tcp": {"tls": …}} for TLS-wrapped TCP.
+// envelope key, {"<type>": {"tls": …}}, for every type listed in
+// MetricsPaths: http, sip, TLS-wrapped TCP, grpc, websocket, the
+// database/broker types and the mail servers.
 //
 // A snapshot also carries the earliest expiry of the presented chain
 // (chain_not_after, chain_min_days, chain_expiring_subject): the leaf and the
@@ -21,8 +22,10 @@ package tlscert
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -56,6 +59,10 @@ type Info struct {
 	// ChainExpiringSubject is the subject of the certificate ChainNotAfter
 	// belongs to: Subject when it is the leaf, an intermediate's otherwise.
 	ChainExpiringSubject string `json:"chain_expiring_subject,omitempty"`
+	// FingerprintSHA256 is the lowercase hex SHA-256 of the leaf's DER: the
+	// certificate's identity in the inventory (shared/certinventory).
+	// Snapshots from workers that predate it carry none.
+	FingerprintSHA256 string `json:"fingerprint_sha256,omitempty"`
 }
 
 // Expiry is the expiry readers act on (the tls_expiry alert, the status
@@ -95,19 +102,21 @@ func FromConnectionState(cs tls.ConnectionState, serverName string, now time.Tim
 	}
 	leaf := cs.PeerCertificates[0]
 	days := int(leaf.NotAfter.Sub(now).Hours() / 24)
+	fingerprint := sha256.Sum256(leaf.Raw)
 	info := &Info{
-		Version:          tls.VersionName(cs.Version),
-		CipherSuite:      tls.CipherSuiteName(cs.CipherSuite),
-		ServerName:       serverName,
-		NotBefore:        leaf.NotBefore.UTC().Format(time.RFC3339),
-		NotAfter:         leaf.NotAfter.UTC().Format(time.RFC3339),
-		DaysUntilExpiry:  &days,
-		Subject:          leaf.Subject.String(),
-		Issuer:           leaf.Issuer.String(),
-		SerialNumber:     leaf.SerialNumber.String(),
-		DNSNames:         leaf.DNSNames,
-		VerifiedChains:   len(cs.VerifiedChains),
-		PeerCertificates: len(cs.PeerCertificates),
+		Version:           tls.VersionName(cs.Version),
+		CipherSuite:       tls.CipherSuiteName(cs.CipherSuite),
+		ServerName:        serverName,
+		NotBefore:         leaf.NotBefore.UTC().Format(time.RFC3339),
+		NotAfter:          leaf.NotAfter.UTC().Format(time.RFC3339),
+		DaysUntilExpiry:   &days,
+		Subject:           leaf.Subject.String(),
+		Issuer:            leaf.Issuer.String(),
+		SerialNumber:      leaf.SerialNumber.String(),
+		DNSNames:          leaf.DNSNames,
+		VerifiedChains:    len(cs.VerifiedChains),
+		PeerCertificates:  len(cs.PeerCertificates),
+		FingerprintSHA256: hex.EncodeToString(fingerprint[:]),
 	}
 	for _, ip := range leaf.IPAddresses {
 		info.IPAddresses = append(info.IPAddresses, ip.String())
@@ -218,10 +227,55 @@ func isSelfSigned(c *x509.Certificate) bool {
 // precedence order: the first path holding a JSON object wins. A row only
 // ever carries one envelope today; the order matters for the pin test's
 // "both" fixture and keeps the two readers deterministic.
+//
+// It is also what the certificate inventory covers (shared/certinventory
+// reads every result through ExtractTop, and Types says which monitor types
+// record a certificate at all), so a type appended here shows up there with
+// no other change.
 var MetricsPaths = [][]string{
 	{"http", "tls"},
 	{"sip", "tls"},
 	{"tcp", "tls"},
+	{"grpc", "tls"},
+	{"websocket", "tls"},
+	{"postgres", "tls"},
+	{"mysql", "tls"},
+	{"mongodb", "tls"},
+	{"rabbitmq", "tls"},
+	{"smtp", "tls"},
+	{"imap", "tls"},
+	{"pop3", "tls"},
+	{"mssql", "tls"},
+	{"redis", "tls"},
+}
+
+// ExpiryAlertTypes are the monitor types whose certificate opens a
+// tls_expiry alert, configured by tls_min_days_valid; a subset of Types().
+// The other certificate-recording types are inventory and display only. The
+// alerter selects monitors by this list, and the API refuses
+// tls_min_days_valid on Types() minus it (api/internal/validation,
+// tls_expiry.go). Migration 000127 stripped the key from the stored configs
+// of the types outside it at the time.
+var ExpiryAlertTypes = []string{"http", "sip", "tcp", "smtp", "imap", "pop3"}
+
+// AlertsOnExpiry reports whether monitorType is one of ExpiryAlertTypes.
+func AlertsOnExpiry(monitorType string) bool {
+	for _, t := range ExpiryAlertTypes {
+		if t == monitorType {
+			return true
+		}
+	}
+	return false
+}
+
+// RecordsCertificate reports whether monitorType is one of Types().
+func RecordsCertificate(monitorType string) bool {
+	for _, path := range MetricsPaths {
+		if path[0] == monitorType {
+			return true
+		}
+	}
+	return false
 }
 
 // SQLExpr returns a jsonb expression selecting the certificate object of the
@@ -270,6 +324,51 @@ func Extract(raw json.RawMessage) *Info {
 		return nil
 	}
 	return &info
+}
+
+// TopLevel decodes the top level of a metrics_data document once, for
+// callers that read several snapshots from it (ExtractTop here,
+// domainexpiry.ExtractTop). nil for empty, invalid or non-object input.
+func TopLevel(raw json.RawMessage) map[string]json.RawMessage {
+	if !isObject(raw) {
+		return nil
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return nil
+	}
+	return top
+}
+
+// ExtractTop is Extract over a document whose top level TopLevel already
+// decoded: the same path rule, without re-parsing the top level per path.
+func ExtractTop(top map[string]json.RawMessage) *Info {
+	for _, path := range MetricsPaths {
+		envelope, ok := top[path[0]]
+		if !ok {
+			continue
+		}
+		obj := lookup(envelope, path[1:])
+		if obj == nil {
+			continue
+		}
+		var info Info
+		if err := json.Unmarshal(obj, &info); err != nil {
+			return nil
+		}
+		return &info
+	}
+	return nil
+}
+
+// Types lists the result envelopes (monitor types) that can carry a
+// certificate: the first step of every MetricsPaths entry, in order.
+func Types() []string {
+	out := make([]string, 0, len(MetricsPaths))
+	for _, path := range MetricsPaths {
+		out = append(out, path[0])
+	}
+	return out
 }
 
 // lookup walks path through nested objects and returns the value there when

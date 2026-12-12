@@ -119,13 +119,20 @@ export const MONITORS_PAGE: DocPage = {
             ["`dns`", "DNS resolution and optional expected answers", "Yes"],
             ["`grpc`", "Standard gRPC health service status", "Yes"],
             ["`tcp`", "TCP connection and optional TLS handshake", "Yes"],
+            ["`udp`", "[UDP datagram](#network-protocols) answered with a reply that matches", "Yes"],
+            ["`ntp`", "[NTP server](#network-protocols) answers synchronised, within optional offset and stratum bounds", "Yes"],
+            ["`ssh`", "SSH key exchange, optional host key pin, and optional password or private-key login", "Yes"],
             ["`sip`", "SIP `OPTIONS` ping, `REGISTER` auth probe, or `INVITE` test call (PDD, answer, ACK/BYE)", "Yes"],
             ["`websocket`", "WebSocket upgrade and optional message exchange", "Yes"],
             ["`prometheus`", "PromQL instant query compared against a numeric threshold", "Yes"],
             ["`domain`", "[Domain registration expiry](#domain) through RDAP, with WHOIS as the fallback", "Yes"],
+            ["`smtp`", "[Mail server](#mail) greeting, `EHLO`, `STARTTLS` or TLS, and an optional `AUTH` login; never sends mail", "Yes"],
+            ["`imap`", "[Mailbox server](#mail) greeting, `CAPABILITY`, `STARTTLS` or TLS, and an optional `LOGIN`; never opens a mailbox", "Yes"],
+            ["`pop3`", "[Mailbox server](#mail) greeting, `CAPA`, `STLS` or TLS, and an optional `USER`/`PASS` login; never reads a message", "Yes"],
             ["`redis`", "Redis authentication, `PING`, and optional role", "Yes"],
             ["`postgres`", "PostgreSQL connect and optional query assertion", "Yes"],
             ["`mysql`", "MySQL connect and optional query assertion", "Yes"],
+            ["`mssql`", "SQL Server connect and optional query assertion", "Yes"],
             ["`mongodb`", "MongoDB connectivity, optional topology constraint, and optional clusterMonitor cluster checks", "Yes"],
             ["`rabbitmq`", "AMQP handshake, authentication, and virtual-host access", "Yes"],
             ["`synthetic_api`", "A sequence of templated HTTP API steps", "Yes"],
@@ -284,7 +291,7 @@ export const MONITORS_PAGE: DocPage = {
     },
     {
       id: "network-protocols",
-      title: "Ping, DNS, gRPC, TCP, and SIP",
+      title: "Ping, DNS, gRPC, TCP, UDP, NTP, SSH, and SIP",
       blocks: [
         {
           type: "definitions",
@@ -310,6 +317,21 @@ export const MONITORS_PAGE: DocPage = {
                 "Set `host` and `port`; optionally enable `use_tls` for a TLS-wrapped port (443, 993, 5671, 6697, …). A successful connection, plus a successful TLS handshake when enabled, is healthy. No application payload is exchanged. With TLS the certificate is verified against the system trust store, plus the PEM CA certificates in `tls_ca_pem` for a private CA, under the server name `tls_server_name` (default: the host); `tls_skip_verify` accepts self-signed or mismatched certificates. The certificate is recorded either way, and `tls_min_days_valid` (requires `use_tls`) opens a [`tls_expiry` alert](/docs/alerting/#host-and-mesh) like HTTPS: when the earliest-expiring certificate of the presented chain has fewer days left, while the check itself still passes.",
             },
             {
+              term: "UDP",
+              description:
+                "Set `host`, `port`, the datagram to send and what the reply must hold. The datagram is `send`, text with backslash escapes (`\\n`, `\\r`, `\\t`, `\\0`, `\\xHH` for any byte, `\\\\` for a backslash; any other escape is refused on save), or `send_hex`, hex digits with whitespace ignored: exactly one of the two, at most 4,096 bytes. The reply must contain `expect` (a substring, same escapes) and match `expect_regex`; set at least one, and with both both must hold. `expect_regex` is Go RE2 syntax matched against the reply read as one character per byte, so `\\xHH` in the pattern is exactly the byte 0xHH, `\\xff` included (`^\\xff{4}I` matches `ff ff ff ff 49`), and a class such as `[\\x80-\\xff]` is a byte range. The pattern itself must be ASCII: write any other byte as `\\xHH`, so UTF-8 text such as `é` is `\\xc3\\xa9`; a non-ASCII character, or an escape above `\\xff` such as `\\x{263a}`, is refused on save because it could never match. A UDP port that stays silent looks the same as one nobody listens on, so a monitor without an expectation is refused. Each check sends the datagram once, without retransmitting (a lost packet fails that check, and the confirmation threshold absorbs it), and judges the first reply from the target's address: it succeeds when that reply arrives within the timeout and matches. `read_limit_bytes` (1–4,096, default 1,024) is how much of the reply is matched; a longer reply is matched on its start. Latency is the round trip from send to reply. The failure says which went wrong: `no reply: nothing received within 10s`, `no reply: port unreachable (ICMP)` when the host reports that nothing listens, or `reply did not match: no \"PONG\" in 12 bytes`. Every check that sent its datagram records `metrics_data.udp`: `response_bytes` (the whole reply's size, 0 when none came), `response_excerpt` (its first 256 bytes, escaped the way `send` is written, `…` marking a cut), `truncated` (the reply was longer than `read_limit_bytes`) and `matched`; the detail page's Server panel shows the last reply. The target is dialled under the worker's [network policy](/docs/security/#ssrf-network-policy) like TCP's. Testing a UDP config (`POST /monitors/test`, the form's Test now) needs write access, since it sends a datagram of the caller's choosing from a worker; NTP tests stay open to read-only users. Payloads and expectations are ordinary config, stored and shown in plain text: never put a credential in one.",
+            },
+            {
+              term: "NTP",
+              description:
+                "Set `host`, optional `port` (default 123), optional `max_offset_ms` (1–86,400,000) and optional `max_stratum` (1–15). Each check sends one SNTP request (RFC 4330: a 48-byte NTP version 4 client-mode packet) over UDP under the worker's [network policy](/docs/security/#ssrf-network-policy), without retransmitting. The request's transmit timestamp is 64 random bits rather than the worker's clock, which is kept locally (and so never disclosed to the server), and only a server-mode reply that echoes that value as its origin timestamp counts as the answer: anything else, a stray, late or spoofed datagram, is ignored, and when no real answer follows the check fails with `no reply: no valid answer within 10s (ignored 1 datagram(s) …)`. The check fails when no answer arrives, on a kiss-of-death (stratum 0, the server turning the query away: `kiss-of-death: RATE (rate limited)`, likewise `DENY` and `RSTR`, any other code as sent), when the server reports that it is not synchronised (leap indicator 3 or stratum 16: `unsynchronised: leap indicator 3 (alarm)`), on a stratum above `max_stratum` (`stratum: 4 > 3`) and on an offset beyond `max_offset_ms` either way (`offset: -152.4ms exceeds 100ms`). The offset is ((T2 − T1) + (T3 − T4)) / 2 from the four timestamps of the exchange, the server's clock minus the worker's, so it is only as right as the worker's own clock: keep the worker hosts synchronised, and expect a few milliseconds of noise from asymmetric network paths. Latency is the round trip. A check that got an answer records `metrics_data.ntp`: `offset_ms` and `delay_ms` (the round trip minus the server's processing time), both absent when the answer was refused before its timestamps were read (a kiss-of-death or an unsynchronised server), then `stratum`, `reference_id` (the source, such as `GPS`, at stratum 1, the kiss code at stratum 0, else the upstream server's IPv4 address, or a hash of its IPv6 address, in dotted form), `leap` and `version`; the detail page's Server panel shows the offset, round trip and stratum (`—` for an offset that was not measured). A UDP or NTP check cut short by the worker shutting down is an `error` reading `check cancelled: …`, never a missing reply. A location worker older than the UDP and NTP monitor types discards their check jobs, so that location records no results for them until it is upgraded.",
+            },
+            {
+              term: "SSH",
+              description:
+                "Set `host` and `port` (default 22). Every check runs the SSH key exchange and records the server's version banner, host key type and SHA-256 fingerprint (`metrics_data.ssh`; the monitor page shows them under Server). The check negotiates host keys in OpenSSH's order (ed25519, then ECDSA, then RSA) and never accepts a host certificate, so the key it records is the plain key `ssh-keygen -lf` and `known_hosts` show. `host_key_sha256` pins the key: the OpenSSH fingerprint of the key type shown under Server, as `ssh-keygen -lf` prints it, with or without the `SHA256:` prefix (saved with it). A different key fails the check with `host key changed`, naming both fingerprints, and no login is attempted. In the operator UI, \"Pin current host key\" on a saved monitor copies the fingerprint the latest check recorded and says when, from which location, and whether that check failed; it is unavailable while the host or port differ from the saved ones. It is trust on first use, so compare it with `ssh-keygen -lf` on the server when the path to it is not trusted. Without credentials the check stops after the key exchange: it never requests authentication, so the server logs no login attempt (nothing for fail2ban to count). With `username` and exactly one of `password` (the `password` method; keyboard-interactive is not tried) or `private_key` (PEM, with `private_key_passphrase` when it is encrypted; a passphrase left over beside a key that is not encrypted is ignored, and the operator UI clears it when a new key is pasted without one), the login must succeed: a refused login, or a server that does not offer that method, fails the check. No session, command, subsystem or forwarding is ever opened; the connection closes right after authentication. A username alone is not a login. The dial goes through the worker's [network policy](/docs/security/#ssrf-network-policy).",
+            },
+            {
               term: "SIP",
               description:
                 "Set `host`, optional `port`, `transport` (`udp`, `tcp`, or `tls`), `method`, and `expected_status`. `method: options` (default) sends a SIP `OPTIONS` availability ping; `method: register` sends a query-style `REGISTER` (no Contact header) that exercises the registrar and its digest authentication without creating, refreshing, or removing bindings. Configure `username`/`password` to answer digest challenges (MD5 and SHA-256, qop=auth) on either method, and `domain` to set the address-of-record for REGISTER. Port defaults to 5060 (5061 for TLS), status to 200; `tls_skip_verify` accepts lab certificates, and `tls_server_name` overrides the name used for SNI and certificate verification (default: `host`; a hostname or IP address, a trailing dot allowed, which the API checks on save). By default (`resolution` unset or `a`) the worker dials the A/AAAA records of `host` at `port`, moving to the next address when one refuses the connection, the network policy blocks it, or, over TCP or TLS, the connection is not established within that address's share of the timeout (what is left divided by the addresses left, at least 2 s; the last address keeps all of it), as dialing the hostname always did; an address that connects but then stays silent is not given up on. `resolution: rfc3263` (the form's \"Locate server via DNS\") finds the server the way a SIP client does (RFC 3263): an IP `host` or an explicit `port` still means A/AAAA only. With `port` unset (0) and `transport` left empty, the worker first reads the domain's NAPTR records and follows the usable ones (flag `s`, an empty regexp, and service `SIP+D2U`, `SIP+D2T` or `SIPS+D2T`, which also serves the probe's `sip:` Request-URI), in order and preference, to the first SRV name that yields a usable target (a name that withdraws the service with a `.` target, fails, or has no resolvable target gives way to the next record); records with a regexp, and any other service, are ignored. NAPTR goes to `nameserver` when one is set, else to the first two nameservers in the worker's `/etc/resolv.conf`, over UDP (TCP when the answer is truncated), within 1.5 s in all; when no nameserver answers, the check records `naptr_status: unavailable` and goes on to SRV. Without a usable NAPTR record, or with `transport` set, the worker reads the domain's SRV records, `_sip._udp`, `_sip._tcp` or `_sips._tcp` for the configured `transport` or, with `transport` left empty, the first of those three that yields a usable target, in that order (a name NAPTR already led to is not asked again). When every published SRV name fails, the check is a `dns` error rather than a fallback to A/AAAA. It tries the targets in priority and weight order (at most four addresses, two per target), and falls back to A/AAAA at the default port, over UDP when no transport is set, when the domain publishes no SRV. It moves to the next address on a refused, failed or blocked connection, a TLS handshake failure (only to another target host, since every address of one host presents the same certificate), a `503`, or no response within that address's share of the timeout (what is left divided by the addresses left, at least 1.5 s). `nameserver` (rfc3263 only; `host` or `host:port`, as on DNS monitors) pins the DNS server, which the worker reaches through its network policy like any target. Under rfc3263 the `OPTIONS` Request-URI is `sip:` plus `domain` (else `host`, with `port` when one is set) rather than `host:port`, and the TLS identity stays `tls_server_name`, else `host`, never an SRV target (RFC 5922): a certificate that names only the SRV target fails verification with a hint to set `tls_server_name`. `tls_min_days_valid` works as on HTTP monitors and requires `transport: tls` explicitly: a certificate with fewer remaining validity days opens a [`tls_expiry` alert](/docs/alerting/#host-and-mesh) while the check itself still passes, the status page shows the remaining days, and only a check that gets an answer without a certificate to inspect fails with `tls: missing certificate info`. The certificate is recorded under `tls_skip_verify` too. No field may contain a carriage return, line feed or NUL, which the API refuses on save and the worker refuses before sending anything. Keys are spelled exactly as documented, here and inside `call`: the API refuses a config key in another case, such as `Method` or `Call`. A check that gets no SIP response is an `error` whose message names the cause first: `dns`, `ssrf_blocked`, `refused`, `connect`, `timeout`, `tls` for a failed TLS handshake, such as an expired, untrusted or mismatched certificate, or `loop` when the probe's own request comes back to it (an echo service or a routing loop answers, not a SIP server). Each request is an RFC 3261 client transaction: over UDP an unanswered request is retransmitted (500 ms, doubling up to 4 s, and every 4 s once a provisional response arrives) until the check timeout, which then reads `timeout: no response to OPTIONS` (or `REGISTER`); TCP and TLS never retransmit. Responses are matched to the request by `Via` branch and `CSeq` method, so a late or stray response, such as a challenge left over from an earlier attempt, is ignored rather than taken as the answer. `Via` and `Contact` carry the worker's real local address and port (`Via` adds `rport` for NAT). Every message of an attempt rides the one connection the worker dialed under its network policy, always to an IP address it resolved itself: the worker never dials an address learned from the server, and it answers requests the server sends during the check on that same connection (200 to an `OPTIONS` keepalive or `INFO`, 481 to a `BYE` or `CANCEL` it holds no dialog for, 488 to an `INVITE` or `UPDATE`, 501 to anything else), never answering its own request reflected back. Every SIP check that gets as far as resolving its host records `metrics_data.sip`, on success, failure and error alike: `method`, `transport` (absent only when DNS failed before rfc3263 chose one), `request_uri`, `call_id` (once a request was sent: search the server's logs for it), the deciding final response's `status_code` and `reason`, its `server` (the `Server` header, else `User-Agent`), `warning` (the `Warning` header) and `reason_header` (`protocol`, `cause`, `text`, preferring the Q.850 entry), `target` (the `host` of the address that decided the check, the configured host or an SRV target, the connected `address`, also after a failed TLS handshake and absent when no connection was made, `resolved_via`: `literal` for an IP, `a` for a hostname lookup, `srv` for an SRV target, `naptr` for an SRV target reached through NAPTR, and `failover` when an earlier address was given up on), `resolution` (`mode`, then under rfc3263 `naptr_status`, which is `ok`, `none`, `unavailable` or `skipped` when an IP `host`, a `port` or a `transport` rules NAPTR out, and `naptr`, the usable records with their `order`, `pref`, `service` and `replacement`; the `srv` records of the SRV name used, and `attempts`: every address tried, in order, with its `transport`, `outcome`, which is `ok`, `503` or the error class, and `ms`), `timing` (`dns_ms` for every NAPTR, SRV and A/AAAA lookup, absent for an IP `host`, then, for the deciding address, `connect_ms`, `tls_handshake_ms`, `first_response_ms` from the first request to the first response of any kind, `response_ms` from the measured request, the authenticated retry when challenged, to its final response, and `total_ms`, which equals `latency_ms`), `retransmissions` and `stray_messages` (responses that matched no request and were ignored), both summed over every address tried, and, after a digest challenge, `auth` (`challenge` 401 or 407, `algorithm`, `rounds`, and `auth_ms`, the time the challenge added). Over TLS it adds `tls`, the server certificate with the same keys as an HTTP check's (`version`, `cipher_suite`, `server_name`, `not_before`, `not_after`, `days_until_expiry`, `subject`, `issuer`, `dns_names`, …), and `assertions_failed` lists the check's own failed rules. Retrieve them with `GET /api/v1/monitors/{id}/metrics-snapshots`; the monitor's detail page shows the latest in its Server panel.",
@@ -331,7 +353,7 @@ export const MONITORS_PAGE: DocPage = {
           tone: "info",
           title: "Protocol health is deliberately narrow",
           text:
-            "A successful TCP connection does not prove an application protocol is healthy. A gRPC monitor requires the standard health service. A SIP `INVITE` test call completes call signalling with a valid audio offer and, with `call.media`, measures G.711 audio during the hold. Media is G.711 only; there is no DTMF, no SRTP, and no echo detection that survives transcoding (an echo is recognised by the probe's SSRC or its payload marker); RTCP describes the hop that terminates RTP (often an SBC), reports only network loss and jitter (no loss pattern or late discards), and `two_way` needs a hold of at least 6 s for a report to arrive; and the MOS is an E-model estimate, not a perceptual score such as PESQ or POLQA. The offer is RTP/AVP only, so SRTP-only trunks answer 488.",
+            "A successful TCP connection does not prove an application protocol is healthy, and a matching UDP reply proves only that something at that address answered with those bytes. A gRPC monitor requires the standard health service. A SIP `INVITE` test call completes call signalling with a valid audio offer and, with `call.media`, measures G.711 audio during the hold. Media is G.711 only; there is no DTMF, no SRTP, and no echo detection that survives transcoding (an echo is recognised by the probe's SSRC or its payload marker); RTCP describes the hop that terminates RTP (often an SBC), reports only network loss and jitter (no loss pattern or late discards), and `two_way` needs a hold of at least 6 s for a report to arrive; and the MOS is an E-model estimate, not a perceptual score such as PESQ or POLQA. The offer is RTP/AVP only, so SRTP-only trunks answer 488.",
         },
         {
           type: "callout",
@@ -339,6 +361,77 @@ export const MONITORS_PAGE: DocPage = {
           title: "SIP test calls are real calls",
           text:
             "Every check of an `INVITE` monitor places a real call that the carrier may bill: at the 60 s floor from three locations that is 4,320 calls a day, and `Run now` (one call per selected location) and `Test` dial too. With `call.media` every call holds at least 3 s, and 6 s with `expect: two_way`: about 3 or 6 billed seconds more per check on per-second billing, and `Run now` and `Test` also send test audio. A test-call monitor keeps its interval while `suspect` (no fast recheck), so that figure is an upper bound apart from `Run now` and `Test`. Call a dedicated test number that accepts as many concurrent calls as the monitor has locations, since concurrent calls to a single-channel number answer 486. Repeated authentication failures from several locations every minute can get the probes' addresses banned by a carrier's fail2ban. There is no per-tenant call budget or run-now cooldown yet; the interval floor, the tenant-admin gate and the workers' `SIP_CALL_*` settings are the limits. In the operator UI the form's `Test call (INVITE)` method is offered to tenant admins only and shows this estimate (calls a day across the monitor's locations) next to the call settings; test-call monitors carry a `CALL` type badge instead of `SIP` in monitor lists (status pages keep `SIP` and show the monitor's SIP server, `host`, never the number it calls); `Test call` and the monitor page's `Run check` ask for confirmation before dialing; and for anyone but a tenant admin `Run check`, `Pause`/`Resume` and `Clone` are hidden and the settings are read-only.",
+        },
+      ],
+    },
+    {
+      id: "mail",
+      title: "SMTP, IMAP, and POP3",
+      intro:
+        "A mail server monitor checks that a server answers its protocol, upgrades to TLS when asked, and, with credentials, accepts a login. A check stops there: it never sends mail (no `MAIL`, `RCPT` or `DATA`), never selects or examines a mailbox, and never lists, retrieves or deletes a message, so it leaves nothing on the server.",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Field", "Purpose"],
+          rows: [
+            ["`host`", "Required. Hostname or IP address of the server."],
+            ["`port`", "Optional. Defaults by type and `security`: SMTP 25 (`none`), 587 (`starttls`), 465 (`tls`); IMAP 143, 143, 993; POP3 110, 110, 995."],
+            ["`security`", "Required. `none` (cleartext throughout), `starttls` (upgrade in-band with `STARTTLS`, or `STLS` for POP3; the server must advertise it, and the check fails rather than continue in cleartext), or `tls` (TLS from the first byte)."],
+            ["`tls_skip_verify`", "Accept a self-signed or mismatched certificate. Needs `starttls` or `tls`, like the next two fields."],
+            ["`tls_server_name`", "The name sent as SNI and verified in the certificate; defaults to `host`."],
+            ["`tls_min_days_valid`", "Open a [`tls_expiry` alert](/docs/alerting/#host-and-mesh) when the earliest-expiring certificate of the presented chain has fewer days left; the check itself still passes, as for TCP. A TLS session that yields no certificate fails the check with `tls: missing certificate info`."],
+            ["`username`, `password`", "Optional login, set together. `password` is a [protected secret](#secrets). Credentials need `starttls` or `tls`: with `security: none` the API refuses them unless `allow_plaintext_auth` is also `true`."],
+            ["`allow_plaintext_auth`", "Only with `security: none`: send the login in cleartext anyway. Refused with any other `security`."],
+            ["`ehlo_name` (SMTP)", "The name sent in `EHLO` and `HELO`: a hostname or an address literal such as `[192.0.2.1]`. Defaults to `probara.invalid`."],
+            ["`expect_banner` (SMTP)", "Text, at most 256 bytes, that the `220` greeting must contain."],
+          ],
+        },
+        {
+          type: "definitions",
+          items: [
+            {
+              term: "SMTP",
+              description:
+                "The greeting must be `220`; any other code fails the check (\"server refused the session\"). The check sends `EHLO`, falling back to `HELO` when the server answers `EHLO` with a `5xx` (a `HELO` session advertises nothing, so `starttls` and a login then fail as not advertised). With `starttls` it sends `STARTTLS`, requires `220`, completes the handshake and sends `EHLO` again. With credentials it uses `AUTH PLAIN`, or `AUTH LOGIN` when `PLAIN` is not advertised, and requires `235`; `535` and other `5xx` answers read \"authentication rejected\". Then `QUIT`.",
+            },
+            {
+              term: "IMAP",
+              description:
+                "The greeting must be `* OK` or `* PREAUTH`; `* BYE` and anything else fail. The check sends `CAPABILITY`, then `STARTTLS` when asked (it must be advertised, and is not possible after `PREAUTH`) followed by `CAPABILITY` again. With credentials it sends `LOGIN`, as quoted strings, or as a literal for a value outside 7-bit ASCII; a `NO` reads \"authentication rejected\". It never sends `LOGIN` while the server advertises `LOGINDISABLED` on the connection, and fails saying so. A `PREAUTH` server is already signed in, so no login is attempted and the result records `preauth`. Then `LOGOUT`.",
+            },
+            {
+              term: "POP3",
+              description:
+                "The greeting must be `+OK`. The check sends `CAPA`; a server that answers `-ERR` (one from before RFC 2449) is tolerated, and with `starttls` it is then sent `STLS` anyway, its answer deciding. A server whose `CAPA` list lacks `STLS` fails as not advertised. With credentials it sends `USER` and `PASS`; a `-ERR` reads \"authentication rejected\". Then `QUIT`, which leaves the maildrop untouched.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "Every result records `metrics_data.smtp`, `metrics_data.imap` or `metrics_data.pop3`: `host`, `port`, `security`, `banner` (the greeting, at most 256 bytes), `capabilities` (the last list the server sent, after the TLS upgrade when there was one, at most 64 entries), `tls` (the certificate, recorded under `tls_skip_verify` too, where the [`tls_expiry` alert](/docs/alerting/#host-and-mesh) and status pages read it), `tls_version`, `authenticated` (only when a login was attempted), `preauth` (IMAP), and the step timings `connect_ms`, `greeting_ms`, `tls_ms` and `auth_ms`. A failure keeps what was measured before it, so a rejected login still records the certificate. Latency runs from the connection attempt to the last step before the goodbye. The monitor page's Server panel shows the greeting, the TLS version and the certificate.",
+        },
+        {
+          type: "list",
+          items: [
+            "A failure names its step: `greeting: timed out (check timeout 10s)`, `STARTTLS not advertised`, `authentication rejected: 535 5.7.8 …`. Server text in a message is stripped of control characters, cut at 200 characters, and has the password, and its base64 forms, replaced by `***`.",
+            "Every read and write runs under the check's timeout. A server line longer than 8,192 bytes, or more than 64 KiB read in one check, fails the check at that step. The goodbye (`QUIT`, `LOGOUT`) waits at most 2 seconds and is skipped once the session is broken.",
+            "A server that sends data after its `STARTTLS` go-ahead and before the handshake fails the check: those bytes were never protected.",
+            "Dialing follows the worker's [network policy](/docs/security/#ssrf-network-policy); a refused address is an `error`, not a failure. A configuration the worker refuses (credentials over cleartext without `allow_plaintext_auth`) is an `error` too.",
+          ],
+        },
+        {
+          type: "callout",
+          tone: "info",
+          title: "Known limits",
+          text:
+            "There is no opportunistic STARTTLS: `starttls` requires the upgrade, `none` never attempts it. SMTP logs in with `PLAIN` or `LOGIN` only (no `CRAM-MD5`, `XOAUTH2` or other SASL mechanism), IMAP with `LOGIN` only (no `AUTHENTICATE`), POP3 with `USER`/`PASS` only (no `APOP`, no `AUTH`). There is no private CA field as on TCP monitors (`tls_ca_pem`): a certificate from a private CA needs `tls_skip_verify`. TLS 1.2 is the minimum version. A private-location worker that predates these types runs none of their checks (it logs `Unknown monitor type` and reports nothing, so the monitor's state from that location goes stale); upgrade location workers before assigning them.",
+        },
+        {
+          type: "code",
+          language: "json",
+          code:
+            '{\n  "host": "imap.example.com",\n  "security": "tls",\n  "tls_min_days_valid": 14,\n  "username": "monitor@example.com",\n  "password": "secret"\n}',
         },
       ],
     },
@@ -499,8 +592,40 @@ export const MONITORS_PAGE: DocPage = {
       ],
     },
     {
+      id: "inventory",
+      title: "Certificate and domain inventory",
+      intro:
+        "The **Certificates** page lists every TLS certificate and domain registration the workspace's monitors observe, soonest expiry first. It is built only from what checks already record: it never probes anything itself.",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Monitors", "What reaches the inventory"],
+          rows: [
+            ["HTTP (`https://`), SIP with `transport: tls`, TCP with `use_tls`, SMTP, IMAP and POP3 with `security: starttls` or `tls`", "The server's certificate, from every check. These are also the types whose `tls_min_days_valid` opens a `tls_expiry` alert"],
+            ["gRPC with TLS, WebSocket (`wss://`), PostgreSQL, MySQL, SQL Server, MongoDB, RabbitMQ and Redis over TLS", "The server's certificate, from every check that completed the TLS handshake. Inventory and display only: these types have no `tls_expiry` alert, and the API refuses `tls_min_days_valid` on them (a monitor saved with it before then has it removed on upgrade, by migration 000127, so it stays editable). A status page also shows its days left, as for the types above"],
+            ["Domain", "The registration (**Domains** tab)"],
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "A certificate is identified by the SHA-256 fingerprint of the server's own certificate (`fingerprint_sha256`, which every recorded TLS snapshot now carries). A result from a worker that predates fingerprints is identified by issuer and serial number instead, until a newer worker sees the same certificate and the entry takes its fingerprint. Rows appear as checks run, scheduled or **Run now**; **Test configuration** results are never stored, so they never appear. After an upgrade, certificates appear as each monitor next runs; each domain monitor's newest registration is filled in at once (migration 000126), since domain checks often run only daily.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "Expiry and days left are the chain's earliest, as the `tls_expiry` alert reads them, and a certificate reads as a warning inside the largest `tls_min_days_valid` among the monitors that see it (30 days when none sets one). When a monitor's locations are served different chains for the same certificate, the entry keeps the earlier chain expiry: a new chain reported by the location whose chain is shown replaces it at once, and one reported by another location is compared at the next refresh (at most every 5 minutes) and kept only if it expires sooner, or if the location that reported the shown chain no longer sees this certificate. A certificate is in use while it is the latest one seen by a location the monitor runs at now (its selected, enabled locations, else the default fleet), and only while that sighting is recent: within 24 hours, or three check intervals for a monitor that runs less often than every 8 hours. A monitor whose locations see different certificates, behind a CDN or during a rollout, lists each one as \"seen by N locations\". Known limitation: a MongoDB replica set reports its first listed host's certificate, and another member's while that host is unreachable, so when the members hold different certificates the entry shows a change, then another when the host is back. A location stops counting a certificate when it sees another, when one of its checks succeeds without TLS (TLS turned off, a plaintext fallback), when the monitor changes to a type that records no certificate, or when the monitor stops running there; a failed check leaves it as it was. The history keeps every certificate either way. When a monitor's certificate replaces another, the entry shows **changed** with the previous certificate's issuer and expiry, and the detail view lists the monitor's history. Changes are shown, never alerted. Each monitor keeps its 20 most recently seen certificates, those in use always; a sighting refreshes an entry's last-seen time at most every 5 minutes.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "The **Domains** tab shows each domain monitor's registration as its last lookup recorded it: registrar, expiry and days left (a warning inside the monitor's `min_days_valid`), and a **renewed** marker with the previous date once a later lookup finds a later expiry. An undetermined expiry reads **expiry unknown** with the reason. Inventory rows are deleted with their monitor and their workspace. The same data is available through the [inventory API](/docs/api/#inventory) and the MCP tools `list_certificate_inventory`, `get_monitor_certificate_history` and `list_domain_inventory`.",
+        },
+      ],
+    },
+    {
       id: "data-services",
-      title: "Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ",
+      title: "Redis, PostgreSQL, MySQL, SQL Server, MongoDB, and RabbitMQ",
       intro:
         "Data-service monitors perform a real protocol handshake. Database monitors can optionally run a read query and assert its first returned value.",
       blocks: [
@@ -524,6 +649,11 @@ export const MONITORS_PAGE: DocPage = {
               "Optional `query` and first-column value assertion",
             ],
             [
+              "`mssql`",
+              "`sqlserver://` URI or ADO string (`server=host,port;user id=…;password=…`), or `host`, `port` (1433), `database`, `username`, `password`, TLS",
+              "Optional `query` and first-column value assertion; records the server version (`SERVERPROPERTY('ProductVersion')`)",
+            ],
+            [
               "`mongodb`",
               "`mongodb://` / `mongodb+srv://` URI or `host`, `port` (27017), paired username/password, `auth_source`, TLS",
               "Optional `replica_set` topology and reachable-primary requirement; optional cluster checks via `collect_replication`, `collect_connections`, `collect_cache`, `collect_memory`, `collect_network`, `collect_cpu`",
@@ -538,7 +668,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "PostgreSQL and MySQL query assertions use `query_value_op` with `equals`, `not_equals`, `contains`, or numeric comparison operations against the first column of the first returned row. A configured query must return a row.",
+            "PostgreSQL, MySQL and SQL Server query assertions use `query_value_op` with `equals`, `not_equals`, `contains`, or numeric comparison operations against the first column of the first returned row. A configured query must return a row.",
         },
         {
           type: "paragraph",
@@ -578,6 +708,21 @@ export const MONITORS_PAGE: DocPage = {
               "Client private key; must be paired with the client certificate. Turning TLS off in the operator UI (or PostgreSQL `ssl_mode` `disable`) submits it as `\"\"`, clearing the stored key along with the certificate",
             ],
           ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "Redis monitors use TLS with a `rediss://` connection string, when `tls_enabled` is set, or when TLS material is pasted; a `redis://` URL with `tls_enabled` or TLS material is dialled over TLS exactly as `rediss://` would be. The worker dials through its network policy, completes the TLS handshake before sending anything else, `AUTH` included, and verifies the certificate against the host name you configured (the URL's host in connection-string mode, never the resolved address) and the system store, or only against `tls_ca_pem` when one is pasted (it replaces the system store), unless `tls_skip_verify` is set; the certificate is then recorded under `redis.tls`. A failed check dials once, with no retries. TLS is now enforced when enabled: earlier versions connected in plaintext despite the setting, so a monitor that had TLS enabled against a non-TLS Redis port fails until the setting or the port is corrected. A plaintext Redis never answers the TLS handshake, so such a check ends just before its timeout with `tls: handshake timed out: the server did not answer the TLS handshake; is this a plaintext Redis port?`; a refused certificate reads `tls: tls handshake: …` with the reason.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "RabbitMQ monitors use TLS with an `amqps://` connection string, when `tls_enabled` is set, or when TLS material is pasted; an `amqp://` URL with `tls_enabled` or TLS material is dialled as `amqps://`, keeping the URL's port (5671 when it names none) and verifying the certificate against the URL's host, and the certificate is recorded under `rabbitmq.tls`. Earlier versions dropped those options on an `amqp://` URL and logged in over plaintext, so a monitor that had TLS options set on an `amqp://` URL against a non-TLS port now fails until the options or the URL are corrected.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "SQL Server monitors use the TDS protocol over TCP only (no named pipes or shared memory). With TLS off they follow the driver's default: only the login packet is encrypted and the server certificate is not verified. `tls_enabled` encrypts the whole connection and verifies the certificate against the host name, the system store and `tls_ca_pem`, unless `tls_skip_verify` (also `TrustServerCertificate=true`) is set; the certificate is then recorded under `mssql.tls`. `tls_ca_pem` is accepted only where the certificate is verified: with `tls_enabled` in field mode, or a connection string with `encrypt=true` (or `strict`) and no `TrustServerCertificate`, and never with `tls_skip_verify`. SQL Server logins take no client certificate, so `tls_client_cert_pem` and `tls_client_key_pem` are refused, as are the `certificate` and `serverCertificate` connection-string parameters, which name files on the worker — paste the CA into `tls_ca_pem` instead. A monitor only logs in, so `change password`, `protocol=admin` and an `admin:` server (the dedicated admin connection) are refused too. These parameters are refused in every spelling the driver accepts (any case, spaces, the URI, ADO and `odbc:` forms), a URI must start with `sqlserver://` in lower case (the driver reads any other spelling as an ADO string), and a connection string the driver cannot parse fails with a fixed message that never quotes it. A named instance (`host\\instance`) needs a connection string; resolving it queries the SQL Server Browser on UDP 1434 through the same network policy. Logins are SQL Server authentication; Windows (NTLM) logins written as `DOMAIN\\user` in a connection string are passed to the driver but not tested here.",
         },
         {
           type: "callout",
@@ -734,7 +879,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, the SIP digest `password` (also used for INVITE test calls), the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
+            "When `PROBARA_SECRETS_KEY` is configured, verified monitor secret handling covers `password`, `connection_string`, and `tls_client_key_pem` for Redis, PostgreSQL, MySQL, MongoDB, and RabbitMQ, `password` and `connection_string` for SQL Server, the SSH `password`, `private_key` and `private_key_passphrase`, the SIP digest `password` (also used for INVITE test calls), the SMTP, IMAP and POP3 login `password`, the Prometheus `password` and `bearer_token`, every WebSocket header value, HTTP `secret_headers` values and `basic_auth_password`, gRPC `secret_metadata` values, and synthetic API and browser `secret_variables` values. API reads replace protected values with `***`. Every save (form, API, MCP, import) moves credential-named HTTP headers and gRPC metadata keys into their secret map, literal credential headers of synthetic API steps into secret variables, and credential-named synthetic `variables` into `secret_variables` under the same name, so they are never stored in plain text. A variable is credential-named when the last part of its name, split on `_`, `.`, `-` and camelCase, is `password`, `passphrase`, `secret`, `token` or `apikey`, or its last two parts are `api` `key`: `password`, `api_key`, `access_token`, `client_secret` and `authToken` are, while `token_url`, `token_type`, `password_reset_url` and a `forgot_password_link` selector stay ordinary variables. The synthetic forms show such a variable as secret before you save. A credential-named variable that would collide with another secret name differing only by case, or whose name a `{{reference}}` cannot reach, stays plain. Monitors saved before this release keep such values in plain text until they are saved again or the [backfill](/docs/security/#encryption-at-rest) moves them.",
         },
         {
           type: "list",
@@ -744,9 +889,9 @@ export const MONITORS_PAGE: DocPage = {
             "Submit a new value to replace and encrypt it.",
             "Submit an empty string to clear a protected field. That is the only spelling that removes a stored secret.",
             "WebSocket header names remain visible while their values are masked. Submitting the `headers` object edits it key by key, so a key left out of a submitted object is removed; omitting the whole object keeps the stored headers. HTTP `secret_headers`, gRPC `secret_metadata` and synthetic `secret_variables` follow the same rule. Two secret variable names may not differ only by case.",
-            "A save whose config only conflicts once an omitted secret is kept is refused with a validation error naming the conflict: basic auth added while a stored `Authorization` secret header is kept, a plain header beside a kept secret one of the same name, or a username removed while the password is kept. Send `\"\"` to clear the stored secret, or leave it out of a submitted secret map.",
+            "A save whose config only conflicts once an omitted secret is kept is refused with a validation error naming the conflict: basic auth added while a stored `Authorization` secret header is kept, a plain header beside a kept secret one of the same name, a username removed while the password is kept, or an SSH `private_key` added while a stored `password` is kept (or the reverse). The operator UI's SSH login switch submits `\"\"` for the other method's secrets. Send `\"\"` to clear the stored secret, or leave it out of a submitted secret map.",
             "Secret keys, and the plain keys credentials are moved out of, are spelled exactly as documented: the API refuses a config key that matches one in another case, such as `Secret_Headers`, `Basic_Auth_Password`, `Headers`, `Metadata`, `Variables`, or a synthetic API step's `Request` or `Headers`.",
-            "On create there is no stored value, so `***` is dropped exactly like an omitted field and the monitor is created without that secret. Cloning a monitor in the operator UI therefore never copies its secrets: the clone keeps WebSocket, HTTP secret header, gRPC secret metadata and synthetic secret variable names with blank values and leaves passwords, tokens, connection strings and client keys empty, to be entered again.",
+            "On create there is no stored value, so `***` is dropped exactly like an omitted field and the monitor is created without that secret. Cloning a monitor in the operator UI therefore never copies its secrets: the clone keeps WebSocket, HTTP secret header, gRPC secret metadata and synthetic secret variable names with blank values and leaves passwords, tokens, connection strings, SSH private keys and client keys empty, to be entered again.",
             "Testing a saved monitor with `POST /monitors/test` and its `monitor_id` resolves `***` against the stored secrets, so it needs write access for every type that can hold one, HTTP and gRPC included, even when that monitor holds none.",
           ],
         },

@@ -17,7 +17,9 @@ import (
 	"github.com/yassinebenameur/probara/api/internal/apperr"
 	"github.com/yassinebenameur/probara/api/internal/dbtx"
 	"github.com/yassinebenameur/probara/api/internal/models"
+	"github.com/yassinebenameur/probara/shared/alertrouting"
 	"github.com/yassinebenameur/probara/shared/db"
+	"github.com/yassinebenameur/probara/shared/maintenance"
 )
 
 var (
@@ -261,12 +263,68 @@ func (s *Service) listRelated(ctx context.Context, tenantID, monitorID uuid.UUID
 	return items, rows.Err()
 }
 
+// graphAlertSuppressedPredicate is TRUE for an open alert whose notifications
+// the alerter is withholding because an upstream dependency explains it. It
+// wraps alertrouting.SuppressedByDependencyPredicate exactly as the alerts
+// API does (alertDependencySuppressedPredicate in services/alerts), so the
+// map's "silenced" marker and the alert list's suppression_reason agree;
+// TestGetDependencyGraphMatchesAlertsAPI pins the pair. Aliases: a (alerts),
+// m (monitors), te (tenants).
+var graphAlertSuppressedByDependency = `(a.status IN ('active', 'acknowledged') AND COALESCE(` +
+	alertrouting.SuppressedByDependencyPredicate("a", "m", "te") + `, FALSE))`
+
+// graphAlertSuppressedByLocation mirrors the alerts API's location_offline
+// reason. Only availability alerts are joined, so it is FALSE today (the
+// fragment applies to mesh edges); it is kept so a reason the alerts API can
+// report is never silently missing here.
+var graphAlertSuppressedByLocation = `(a.status IN ('active', 'acknowledged') AND ` +
+	alertrouting.SuppressedByOfflineLocationPredicate("a") + `)`
+
+// graphNodesQuery is one row per monitor on the map, with its open
+// availability alert (at most one: idx_alerts_one_open_per_monitor_kind).
+// Maintenance comes from shared/maintenance like the monitors list, and the
+// impact count is alertrouting.ImpactedMonitorsSubquery, the alerts API's
+// impacted_count, which the partial index on alerts.root_cause_monitor_id
+// keeps to an index probe per node.
+var graphNodesQuery = `
+	SELECT m.id, m.name, m.type, m.current_state, m.last_state_change_at,
+		m.enabled, m.tags, m.dependency_suppression,
+		` + alertrouting.DependencySuppressionEffectiveExpr("m", "te") + `,
+		` + maintenance.InMaintenancePredicate("m") + `,
+		` + maintenance.MaintenanceUntilExpr("m") + `,
+		json_array_length(` + alertrouting.ImpactedMonitorsSubquery("m.id") + `),
+		a.id, a.status, a.triggered_at,
+		a.root_cause_monitor_id, rcm.name, a.root_cause_down_since,
+		CASE WHEN ` + graphAlertSuppressedByDependency + ` THEN '` + alertrouting.SuppressionReasonDependency + `'
+			WHEN ` + graphAlertSuppressedByLocation + ` THEN '` + alertrouting.SuppressionReasonLocationOffline + `' END
+	FROM monitors m
+	JOIN tenants te ON te.id = m.tenant_id
+	LEFT JOIN alerts a ON a.monitor_id = m.id AND a.tenant_id = m.tenant_id
+		AND a.kind = 'availability' AND a.status IN ('active', 'acknowledged')
+	LEFT JOIN monitors rcm ON rcm.id = a.root_cause_monitor_id
+	WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
+	  AND EXISTS (
+		SELECT 1 FROM monitor_dependencies md
+		WHERE md.monitor_id = m.id OR md.depends_on_id = m.id)
+	ORDER BY m.name
+`
+
 // GetDependencyGraph returns every monitor in the tenant that participates in
-// at least one dependency edge, plus the directed edges (from depends on to).
+// at least one dependency edge, plus the directed edges (from depends on to)
+// and the workspace's dependency suppression policy. Three queries whatever
+// the graph's size: edges, nodes (with their open alert), tenant policy.
 func (s *Service) GetDependencyGraph(ctx context.Context, tenantID uuid.UUID) (*models.DependencyGraph, error) {
 	graph := &models.DependencyGraph{
-		Nodes: []models.DependencyMonitor{},
+		Nodes: []models.DependencyGraphNode{},
 		Edges: []models.DependencyGraphEdge{},
+	}
+
+	if err := dbtx.Of(ctx, s.db).QueryRowContext(ctx, `
+		SELECT dependency_suppression_enabled, dependency_suppression_grace_seconds
+		FROM tenants WHERE id = $1
+	`, tenantID).Scan(&graph.DependencySuppression.Enabled, &graph.DependencySuppression.GraceSeconds); err != nil &&
+		!errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("load dependency suppression policy: %w", err)
 	}
 
 	edgeRows, err := dbtx.Of(ctx, s.db).QueryContext(ctx, `
@@ -294,26 +352,61 @@ func (s *Service) GetDependencyGraph(ctx context.Context, tenantID uuid.UUID) (*
 		return nil, err
 	}
 
-	nodeRows, err := dbtx.Of(ctx, s.db).QueryContext(ctx, `
-		SELECT m.id, m.name, m.type, m.current_state, m.last_state_change_at
-		FROM monitors m
-		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
-		  AND EXISTS (
-			SELECT 1 FROM monitor_dependencies md
-			WHERE md.monitor_id = m.id OR md.depends_on_id = m.id)
-		ORDER BY m.name
-	`, tenantID)
+	nodeRows, err := dbtx.Of(ctx, s.db).QueryContext(ctx, graphNodesQuery, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list dependency nodes: %w", err)
 	}
 	defer nodeRows.Close()
 
 	for nodeRows.Next() {
-		var dm models.DependencyMonitor
-		if err := nodeRows.Scan(&dm.ID, &dm.Name, &dm.Type, &dm.CurrentState, &dm.LastStateChangeAt); err != nil {
+		var (
+			n                 models.DependencyGraphNode
+			tags              []string
+			alertID           uuid.NullUUID
+			alertStatus       sql.NullString
+			alertTriggeredAt  sql.NullTime
+			rootCauseID       uuid.NullUUID
+			rootCauseName     sql.NullString
+			rootCauseSince    sql.NullTime
+			suppressionReason sql.NullString
+		)
+		if err := nodeRows.Scan(&n.ID, &n.Name, &n.Type, &n.CurrentState, &n.LastStateChangeAt,
+			&n.Enabled, pq.Array(&tags), &n.DependencySuppression, &n.DependencySuppressionEffective,
+			&n.InMaintenance, &n.MaintenanceUntil, &n.ImpactedCount,
+			&alertID, &alertStatus, &alertTriggeredAt,
+			&rootCauseID, &rootCauseName, &rootCauseSince, &suppressionReason); err != nil {
 			return nil, fmt.Errorf("scan dependency node: %w", err)
 		}
-		graph.Nodes = append(graph.Nodes, dm)
+		n.Tags = tags
+		if n.Tags == nil {
+			n.Tags = []string{}
+		}
+		if alertID.Valid {
+			a := &models.DependencyGraphAlert{
+				ID:          alertID.UUID,
+				Status:      alertStatus.String,
+				TriggeredAt: alertTriggeredAt.Time,
+				Suppressed:  suppressionReason.Valid,
+			}
+			if suppressionReason.Valid {
+				reason := suppressionReason.String
+				a.SuppressionReason = &reason
+			}
+			if rootCauseID.Valid {
+				id := rootCauseID.UUID
+				a.RootCauseMonitorID = &id
+			}
+			if rootCauseName.Valid {
+				name := rootCauseName.String
+				a.RootCauseMonitorName = &name
+			}
+			if rootCauseSince.Valid {
+				since := rootCauseSince.Time
+				a.RootCauseDownSince = &since
+			}
+			n.Alert = a
+		}
+		graph.Nodes = append(graph.Nodes, n)
 	}
 	return graph, nodeRows.Err()
 }

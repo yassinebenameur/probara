@@ -12,7 +12,7 @@ website (`website/`) are separate applications.
 |---|---|---|
 | `api/` | Tenant-scoped monitor CRUD, sessions/OIDC/RBAC, API keys, imports, incidents, maintenance, SLA definitions and reports (live, issued, PDF/CSV) and their scheduled emails (background report runner), notification configuration, templates, locations, push and OTLP ingestion, Kubernetes discovery inventory and coverage; the MCP endpoint and its OAuth authorization server (tools re-dispatched through the REST router) | PostgreSQL and NATS |
 | `scheduler/` | Claim due monitors, publish check jobs, detect missing passive reports, schedule mesh probes, maintain rollups, retention, and soft-delete purging (deleted monitors and deleted workspaces); roll repeating maintenance occurrences forward to their horizon | PostgreSQL and NATS |
-| `scheduler/internal/ingest/` | Persist results idempotently; advance location/quorum and monitor state; update timelines, metrics, and dirty rollup buckets; publish live changes | Runs in the scheduler process; PostgreSQL and NATS |
+| `scheduler/internal/ingest/` | Persist results idempotently; advance location/quorum and monitor state; update timelines, metrics, and dirty rollup buckets; record certificates and domain registrations in the inventory (`shared/certinventory`, best effort); publish live changes | Runs in the scheduler process; PostgreSQL and NATS |
 | `worker/` | Execute registered checkers and publish results; private workers report liveness and answer mesh probes | Check execution requires NATS, not PostgreSQL. Optional notification and AI consumers, and the AI triage relay, also use PostgreSQL (platform workers only) |
 | `alerter/` | Derive group health; evaluate availability, latency anomalies, host metrics, TLS expiry, domain expiry, mesh, and offline-location alerts; apply routing, escalation, maintenance, and dependency suppression | PostgreSQL, NATS, and synchronous notification providers when configured |
 | `status-page/` | Render public pages, incidents, uptime, templates and live updates; manage browser push subscriptions and delivery; enforce page visibility (password and kiosk-token hashes are written by the API, read here); forward email subscription requests to the API, which stores subscribers | PostgreSQL reads and subscription/delivery writes; NATS; the API's public subscriber routes |
@@ -21,10 +21,12 @@ website (`website/`) are separate applications.
 | `web/` | Authenticated operator UI and `/api` proxy, including cookies and SSE streams; the MCP OAuth consent screen and the root `/.well-known/` discovery proxy | Go API |
 | `website/` | Statically exported public product website and documentation | No application database |
 
-Worker checkers include HTTP, ping, DNS, TCP, gRPC, SIP (OPTIONS/REGISTER
+Worker checkers include HTTP, ping, DNS, TCP, UDP (request/reply), NTP (an
+in-house SNTP client), gRPC, SIP (OPTIONS/REGISTER
 probes and INVITE test calls, the one side-effecting checker), synthetic
-API/browser, Redis, PostgreSQL, MongoDB, RabbitMQ, MySQL, and WebSocket checks,
-and domain registration lookups (RDAP with a WHOIS fallback, `shared/domainexpiry`,
+API/browser, Redis, PostgreSQL, MongoDB, RabbitMQ, MySQL, WebSocket, and mail
+server (SMTP, IMAP, POP3: greeting, STARTTLS or TLS, optional login, never a
+message) checks, and domain registration lookups (RDAP with a WHOIS fallback, `shared/domainexpiry`,
 whose server list ships embedded so private locations need no route to IANA).
 A test call with `call.media` also sends UDP RTP and RTCP during its hold to
 the address the far end's SDP answer chose, vetted by

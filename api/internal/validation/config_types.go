@@ -84,3 +84,24 @@ func (*RabbitMQConfigValidator) ConfigType() reflect.Type {
 func (*DomainConfigValidator) ConfigType() reflect.Type {
 	return reflect.TypeFor[sharedmodels.DomainMonitorConfig]()
 }
+func (*UDPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.UDPMonitorConfig]()
+}
+func (*NTPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.NTPMonitorConfig]()
+}
+func (*SMTPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SMTPMonitorConfig]()
+}
+func (*IMAPConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.IMAPMonitorConfig]()
+}
+func (*POP3ConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.POP3MonitorConfig]()
+}
+func (*SSHConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.SSHMonitorConfig]()
+}
+func (*MSSQLConfigValidator) ConfigType() reflect.Type {
+	return reflect.TypeFor[sharedmodels.MSSQLMonitorConfig]()
+}

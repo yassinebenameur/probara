@@ -1,6 +1,7 @@
 import { formatJitter, formatLatency, formatLossPct, formatMOS, pluralize } from './format';
 import type { TimedSnapshot } from './metric-snapshots';
 import { lossTone, mosTone, thresholdTone } from './status-tones';
+import { formatFingerprint, inventoryLinkForMonitor } from './certificate-inventory';
 import { certificateExpiryLabel, certificateExpiryWarns } from './tls-cert';
 import type {
   CheckResult,
@@ -23,6 +24,8 @@ export interface SIPFact {
   copyable?: boolean;
   /** Rendered as an info tip next to the value: how the value was derived. */
   tip?: string;
+  /** The value links here (the certificate row: the inventory). */
+  href?: string;
 }
 
 /** The newest result that carries a SIP envelope (older results may not). */
@@ -54,9 +57,11 @@ export { certificateExpiryLabel };
  * The facts for one envelope. minDaysValid is the monitor's
  * tls_min_days_valid: a certificate inside it reads as a warning, matching
  * the tls_expiry alert the alerter opens for it. media is the monitor's
- * call.media, whose thresholds tone the call-quality rows.
+ * call.media, whose thresholds tone the call-quality rows. monitorId, when
+ * given, links the certificate row to the monitor's certificates in the
+ * inventory, as lib/monitor-server-facts.ts does for the other types.
  */
-export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaConfig): SIPFact[] {
+export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaConfig, monitorId?: string): SIPFact[] {
   const facts: SIPFact[] = [];
   if (m.server) facts.push({ key: 'server', label: 'Answered by', value: m.server });
   const address = sipAddressLabel(m);
@@ -83,7 +88,20 @@ export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaC
   const expiry = m.tls ? certificateExpiryLabel(m.tls) : '';
   if (expiry && m.tls) {
     const warn = certificateExpiryWarns(m.tls, minDaysValid);
-    facts.push({ key: 'certificate', label: 'Certificate', value: expiry, tone: warn ? 'warning' : undefined });
+    facts.push({
+      key: 'certificate',
+      label: 'Certificate',
+      value: expiry,
+      tone: warn ? 'warning' : undefined,
+      ...(monitorId ? { href: inventoryLinkForMonitor(monitorId) } : {}),
+    });
+    if (m.tls.fingerprint_sha256) {
+      facts.push({
+        key: 'fingerprint',
+        label: 'SHA-256',
+        value: formatFingerprint({ fingerprint: m.tls.fingerprint_sha256, fingerprint_derived: false }),
+      });
+    }
   }
 
   const response = sipResponseLabel(m);

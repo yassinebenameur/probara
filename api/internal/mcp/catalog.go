@@ -31,6 +31,7 @@ func catalog() []spec {
 		historyTools(),
 		maintenanceOccurrenceTools(),
 		deliveryTools(),
+		inventoryTools(),
 		slaReportScheduleTools(),
 		workspaceAdminTools(),
 		statusPageAccessTools(),

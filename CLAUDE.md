@@ -237,13 +237,48 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   stored value", offered only for optional secret fields.
 - **Certificate location in `metrics_data`**: `shared/tlscert` owns the
   certificate snapshot (`Info`, built by `FromConnectionState`) and where it
-  sits (`MetricsPaths`: `http.tls`, `sip.tls`, `tcp.tls`). The alerter's `tls_expiry`
-  reads through `SQLExpr`, the status page and AI evidence through
-  `Extract`; `TestSQLExprMatchesExtract` pins the pair. A new TLS-capable
-  type adds its path there, never a hard-coded `#> '{x,tls}'`. The expiry
+  sits (`MetricsPaths`: `http`, `sip`, `tcp`, `grpc`, `websocket`,
+  `postgres`, `mysql`, `mongodb`, `rabbitmq`, `smtp`, `imap`, `pop3`,
+  `mssql`, `redis` `.tls`; `TestMetricsPathsPinned`).
+  The alerter's `tls_expiry` reads through `SQLExpr` and alerts only for
+  `tlscert.ExpiryAlertTypes` (its selection is built from the list); the
+  API refuses `tls_min_days_valid` on `Types()` minus that list, for every
+  type, in `ValidatorRegistry.Validate` (`rejectTLSExpiryThreshold`;
+  `TestTLSExpiryThresholdOnlyWhereSupported`). Migration 000127 stripped the
+  key from stored configs of those types. The
+  status page and AI evidence read through `Extract`, the inventory through
+  `ExtractTop`; `TestSQLExprMatchesExtract` pins the pair. A
+  new TLS-capable type adds its path there, never a hard-coded
+  `#> '{x,tls}'`; drivers that hide the connection record it through the
+  worker's `tlsCapture` VerifyConnection hook (`tls_capture.go`). A client
+  library whose TLS lives in its default dialer (go-redis) loses it when
+  handed the dial guard: the checker does the handshake in its own dialer
+  (`redisDialer`, `TestRedisChecker_TLSAgainstPlaintextFails`). Whether a
+  Redis or RabbitMQ check uses TLS is `UsesTLS()` on its shared config
+  (`shared/models/db_tls.go`: TLS scheme, `tls_enabled` or pasted material,
+  in either connection mode); amqp091 wraps TLS only for `amqps`, so the
+  checker rewrites the URL (`amqpsURL`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.
+- **Certificate and domain inventory** (`monitor_certificates`,
+  `monitor_domain_registrations`) is written only by the ingest, through
+  `shared/certinventory.Observe` (monitor results only, best effort: an
+  error is logged and counted, never fails the result); the API's
+  `/inventory/*` handlers only read it through the same package. Coverage
+  follows `tlscert.MetricsPaths` and `domainexpiry`, never a type list.
+  Identity is `fingerprint_sha256`, else `DerivedFingerprint` (issuer +
+  serial). "In use" is decided at read time (`liveCertificatesCTE`: fresh
+  within `InUseSinceSQL`, at a location in `AssignedLocationsSQL`), never by
+  the stored pointers alone; reference that CTE once per query (a second
+  reference materialises it and goes quadratic — `withPrevious` does the
+  self-join in Go). The stored chain follows `keepStoredChainSQL` (the
+  package doc). The monitor's locations come from
+  `monitorstate.SelectedLocationJoinSQL`, the scheduler's dispatch rule
+  (`TestSelectedLocationsMatchDispatch`). A migration that creates a table referencing
+  `monitors` stays DDL only (000125, `TestCertificateInventoryMigrationHasNoDML`):
+  DML in the same transaction deadlocks with the ingest; backfill in a
+  migration of its own (000126).
 - **Domain registration snapshot**: `shared/domainexpiry` owns the domain
   check's `metrics_data.domain` (`Info`, `MetricsPaths`, `SQLExpr`/
   `ExpiresAtSQL`/`UnknownReasonSQL`, `Extract`; its own
@@ -274,7 +309,9 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   roll-up suppression — and dependency suppression (S-M4,
   `SuppressedByDependencyPredicate`), as SQL fragments plus `Classify`. The
   alerter's dispatch queries, the API's `alert_routing`
-  and `suppression_reason` fields, and the dashboard's `unrouted_monitors` /
+  and `suppression_reason` fields, the dependency graph's `alert.suppressed`/
+  `impacted_count` (`services/dependencies`, pinned to the alerts API by
+  `TestGetDependencyGraphMatchesAlertsAPI`), and the dashboard's `unrouted_monitors` /
   `suppressed_alerts` counts are all built from those fragments, so "who gets
   notified" and "what the UI reports" cannot disagree — always use the
   fragment, never re-derive a rule. `UnreachablePredicate` is the SQL twin of
@@ -572,6 +609,16 @@ or imported groups come back empty. Any other path that creates groups through
   field fails the check closed before dialing. Its web twin is `isSipCall`
   (`web/lib/sip-config.ts`): the UI hides call run/pause/clone and locks the
   form for non-admins (`useIsTenantAdmin`), and confirms every Test and run.
+- **Mail checks** (`smtp`, `imap`, `pop3`) stop at handshake + optional
+  login: never `MAIL`/`RCPT`/`DATA`, never `SELECT`/`EXAMINE`, never
+  `RETR`/`DELE`. Config and rules are `shared/models/mail.go`
+  (`MailServerConfig`, embedded per type); credentials over cleartext are
+  refused unless `security: none` + `allow_plaintext_auth`, by `Validate`
+  and again by the checker. The shared session (dial guard, caps, deadlines,
+  TLS upgrade, secret redaction, goodbye) is
+  `worker/internal/worker/mail_common.go`; each protocol only implements
+  `mailProtocol`. The web form is one component (`MailForm.tsx`) over
+  `lib/monitor-form/mail.ts`, whose port table mirrors `MailDefaultPort`.
 - **Compose and Helm move together**: a port, queue subject or credential
   changed in `docker-compose.yml` must change in the chart's values too (the
   check-job names above show what drift costs).
@@ -1442,6 +1489,14 @@ or imported groups come back empty. Any other path that creates groups through
   `components/monitors/useConfigTest.ts`, and the route-handler proxies
   share `lib/api-proxy.ts`. `any` is a lint error
   (`@typescript-eslint/no-explicit-any`); a `catch` binding stays untyped.
+- **Dependency map** (`/dependencies`): `useDependencyMap` keeps the
+  laid-out structure apart from live node data; only a changed node/edge set
+  re-runs dagre (`planGraphRefresh`, `lib/dependency-map.ts`), everything
+  else is patched onto the mounted cards (`patchFlowNodes`/`restyleFlowEdges`
+  in `graphModel.ts`), and only user actions refit the view (`fitKey`). Root
+  causes, impact paths and the tag scope are pure functions in
+  `lib/dependency-map.ts` with node tests; silenced state comes from the API,
+  never from a TS rule.
 - **`/monitors` deep links** (`?status=`, repeatable `?tag=`,
   `?routing=unrouted`, `?sort=status|name|success|latency|last_check` with
   `?dir=asc|desc`, defaults left out per `MONITOR_SORT_DEFAULT_DIR`) are
@@ -1476,7 +1531,8 @@ or imported groups come back empty. Any other path that creates groups through
   (`app/monitors/[id]/page.tsx`) reads `useMonitorDetail` (data, run-now,
   pause, delete, history reset) and renders header, aside and tab
   components from `components/monitors/detail/`; its Server panel facts are
-  `lib/monitor-server-facts.ts` (database, TCP) and `lib/sip-metrics.ts`.
+  `lib/monitor-server-facts.ts` (database, TCP, ping, UDP, NTP, SSH, mail)
+  and `lib/sip-metrics.ts`.
   The dashboard (`app/page.tsx`) reads `useDashboardData` and
   `useProblemTraces` and lays out the cards in `components/dashboard/`
   (grid cells and list limits in its `layout.ts`).
@@ -1815,6 +1871,20 @@ or imported groups come back empty. Any other path that creates groups through
   `dockerDeploySnippets` test). Echo spacing and the prober's deadline are
   `models.PingMonitorConfig.PingSchedule` over the time left after
   resolving; the API's `ValidatePingSchedule` uses the same function.
+- **UDP and NTP** (`udp_checker.go`, `ntp_checker.go`) dial a connected UDP
+  socket through `dialGuard`, send one datagram and never retransmit (a
+  datagram can act on the target); `udpArm` unblocks the read when the
+  worker shuts down, which reports an `Interrupted` error. NTP sends 64
+  random bits as its transmit timestamp (T1 stays local) and accepts only a
+  server-mode reply echoing them, reading past anything else; that echo check
+  is the anti-spoof, keep it. Payload escapes are
+  `models.DecodeEscapes`/`EscapeBytes` (`shared/models/udp.go`), mirrored for
+  form checks by `decodedEscapeLength` (`web/lib/monitor-form/udp.ts`);
+  `expect_regex` compiles through `CompileUDPExpectRegex` and matches
+  `Latin1View` of the reply (one character per byte, ASCII-only pattern),
+  mirrored by `validateUdpForm`; change each pair together. A UDP
+  `POST /monitors/test` needs write access (`handlers/monitors/checks.go`,
+  beside the domain gate).
 - **Failed HTTP response capture** (`http_failure_capture.go`) is always on
   for non-success results with a response: redact the whole read body
   (`secretRedactor` + `redactCredentialFields`), then cut by encoded size;

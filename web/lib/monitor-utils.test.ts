@@ -151,6 +151,11 @@ test('monitorTarget mirrors the list and detail target', () => {
   assert.equal(monitorTarget({ type: 'http', config: { url: 'https://x.test/h' } as never }), 'https://x.test/h');
   assert.equal(monitorTarget({ type: 'grpc', config: { host: 'g.test' } as never }), 'g.test:443');
   assert.equal(monitorTarget({ type: 'tcp', config: { host: 'db', port: 5432 } as never }), 'db:5432');
+  // Mail servers show the port the worker dials, never the login.
+  assert.equal(monitorTarget({ type: 'smtp', config: { host: 'mx.test', security: 'starttls', username: 'u' } as never }), 'mx.test:587');
+  assert.equal(monitorTarget({ type: 'smtp', config: { host: 'mx.test', port: 2525, security: 'none' } as never }), 'mx.test:2525');
+  assert.equal(monitorTarget({ type: 'imap', config: { host: 'imap.test', security: 'tls' } as never }), 'imap.test:993');
+  assert.equal(monitorTarget({ type: 'pop3', config: { host: '2001:db8::1', security: 'none' } as never }), '[2001:db8::1]:110');
   assert.equal(monitorTarget({ type: 'ping', config: { host: '10.0.0.1' } as never }), '10.0.0.1');
   assert.equal(monitorTarget({ type: 'push', config: {} as never }), null);
   assert.equal(monitorTarget({ type: 'sip', config: { host: 'sbc.test', port: 5080 } as never }), 'sbc.test:5080');

@@ -248,6 +248,17 @@ export function formatRoundTrip(ms: number | null | undefined): string {
 }
 
 /**
+ * A clock offset in milliseconds, always signed (an NTP server ahead is
+ * `+`): one decimal below 10 ms (`+0.4 ms`, `-2.1 ms`), else as
+ * formatLatency (`+34 ms`, `-1.2 s`). Missing is `—`.
+ */
+export function formatClockOffset(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  const sign = ms < 0 ? '-' : '+';
+  return `${sign}${formatJitter(Math.abs(ms))}`;
+}
+
+/**
  * A whole count with thousands separators, `12,345`, the same on every
  * browser (toLocaleString would follow the viewer's locale). Missing or
  * non-finite is `—`.

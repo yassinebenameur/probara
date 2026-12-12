@@ -140,6 +140,12 @@ func TestValidateMergedSecretPairs(t *testing.T) {
 		{models.MonitorTypeHTTP, `{"url":"https://x.test","method":"GET","headers":{"Accept":"*/*"},"secret_headers":{"Authorization":"enc"}}`, ""},
 		{models.MonitorTypeSyntheticBrowser, `{"start_url":"https://x.test","variables":{"pw":"a"},"secret_variables":{"pw":"enc"},"steps":[]}`, "both variables and secret_variables"},
 		{models.MonitorTypePing, `{"host":"x"}`, ""},
+		// A new SSH key submitted while the stored password was kept (the
+		// form sends "" to drop it), and the username removed beside a kept
+		// password.
+		{models.MonitorTypeSSH, `{"host":"s.test","username":"ops","password":"{\"alg\":\"a\",\"ct\":\"b\"}","private_key":"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"}`, "either password or private_key"},
+		{models.MonitorTypeSSH, `{"host":"s.test","password":"{\"alg\":\"a\",\"ct\":\"b\"}"}`, "username is required"},
+		{models.MonitorTypeSSH, `{"host":"s.test","username":"ops","private_key":"{\"alg\":\"a\",\"ct\":\"b\"}","private_key_passphrase":"{\"alg\":\"a\",\"ct\":\"c\"}"}`, ""},
 	}
 	for _, tc := range cases {
 		err := ValidateMergedSecretPairs(tc.monitorType, json.RawMessage(tc.merged))

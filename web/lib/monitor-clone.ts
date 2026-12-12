@@ -9,6 +9,7 @@ import {
   Monitor,
   MonitorConfig,
   MongoDBMonitorConfig,
+  MSSQLMonitorConfig,
   MySQLMonitorConfig,
   PingMonitorConfig,
   PostgresMonitorConfig,
@@ -22,6 +23,10 @@ import {
   TCPMonitorConfig,
   PrometheusMonitorConfig,
   DomainMonitorConfig,
+  UDPMonitorConfig,
+  NTPMonitorConfig,
+  SMTPMonitorConfig,
+  SSHMonitorConfig,
 } from './types';
 
 function cloneObject<T>(value: T): T {
@@ -90,10 +95,36 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
       delete cfg.password;
       return cfg;
     }
+    case 'smtp':
+    case 'imap':
+    case 'pop3': {
+      // Every non-secret field carries over (host, security, TLS settings,
+      // the username). The password only ever comes back masked, so the
+      // clone re-enters it.
+      const fallback: SMTPMonitorConfig = { host: '', security: 'tls' };
+      const cfg = cloneObject((monitor.config as SMTPMonitorConfig | undefined) || fallback);
+      delete cfg.password;
+      return cfg;
+    }
+    case 'ssh': {
+      // Host, port, pinned host key and username carry over; the password,
+      // private key and passphrase only ever come back masked, so the clone
+      // re-enters them. A stored secret stays as "" (not deleted), so the
+      // form opens on the source's login method and asks for that secret.
+      const cfg = cloneObject((monitor.config as SSHMonitorConfig | undefined) || { host: '' });
+      for (const field of ['password', 'private_key', 'private_key_passphrase'] as const) {
+        if (cfg[field] !== undefined) cfg[field] = '';
+      }
+      return cfg;
+    }
     case 'prometheus':
       return cloneObject(monitor.config as PrometheusMonitorConfig);
     case 'domain':
       return cloneObject(monitor.config as DomainMonitorConfig);
+    case 'udp':
+      return cloneObject((monitor.config as UDPMonitorConfig | undefined) || { host: '', port: 0 });
+    case 'ntp':
+      return cloneObject((monitor.config as NTPMonitorConfig | undefined) || { host: '' });
     case 'websocket': {
       const cfg = (monitor.config as WebSocketMonitorConfig | undefined) || { url: '' };
       return cloneObject(cfg);
@@ -103,8 +134,9 @@ function buildClonedConfig(monitor: Monitor): MonitorConfig {
     case 'mongodb':
     case 'rabbitmq':
     case 'mysql':
+    case 'mssql':
       return cloneObject(
-        (monitor.config as RedisMonitorConfig & PostgresMonitorConfig & MongoDBMonitorConfig & RabbitMQMonitorConfig & MySQLMonitorConfig | undefined) || {}
+        (monitor.config as RedisMonitorConfig & PostgresMonitorConfig & MongoDBMonitorConfig & RabbitMQMonitorConfig & MySQLMonitorConfig & MSSQLMonitorConfig | undefined) || {}
       );
     case 'synthetic_api': {
       const cfg = (monitor.config as SyntheticAPIMonitorConfig | undefined) || { steps: [] };

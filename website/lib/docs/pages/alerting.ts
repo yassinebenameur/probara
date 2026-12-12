@@ -50,7 +50,7 @@ export const ALERTING_PAGE: DocPage = {
             ],
             [
               "`tls_expiry`",
-              "An HTTPS, SIP-over-TLS or TLS-wrapped TCP monitor's earliest-expiring certificate (leaf or presented intermediate) has fewer remaining validity days than `tls_min_days_valid`",
+              "An HTTPS, SIP-over-TLS, TLS-wrapped TCP or TLS mail server (SMTP, IMAP, POP3) monitor's earliest-expiring certificate (leaf or presented intermediate) has fewer remaining validity days than `tls_min_days_valid`",
               "A renewed certificate is observed, or the threshold is removed",
             ],
             [
@@ -607,7 +607,7 @@ export const ALERTING_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "An HTTPS, SIP-over-TLS or TLS-wrapped TCP monitor with `tls_min_days_valid` opens a `tls_expiry` alert when its most recently observed certificate chain has fewer remaining validity days than the threshold. The chain is always checked: the expiry that counts is the earliest among the leaf and the intermediates the server presents, never a root from the trust store; with `tls_skip_verify` it follows the leaf's issuer path as presented, skipping stray certificates and an expired cross-sign of a root. The alert names the certificate that expires and its date (`tls: intermediate certificate CN=… expires on 2026-12-01 (in 9d, < 14d)`); when it is an intermediate, the notification's summary says so (\"An intermediate certificate (R3) expires in 9 days, inside the 14-day warning window.\"), as do the alert row and toast, and the monitor's Server panel and status page show the same expiry. The certificate window does not fail the check: the endpoint stays `up` and the warning is a distinct alert kind, so an aging certificate is distinguishable from an outage. The alert resolves when a renewed certificate is observed or the threshold is removed. A fully expired certificate fails the TLS handshake itself and therefore surfaces as a regular availability alert.",
+            "An HTTPS, SIP-over-TLS, TLS-wrapped TCP or TLS mail server (SMTP, IMAP, POP3) monitor with `tls_min_days_valid` opens a `tls_expiry` alert when its most recently observed certificate chain has fewer remaining validity days than the threshold. The chain is always checked: the expiry that counts is the earliest among the leaf and the intermediates the server presents, never a root from the trust store; with `tls_skip_verify` it follows the leaf's issuer path as presented, skipping stray certificates and an expired cross-sign of a root. The alert names the certificate that expires and its date (`tls: intermediate certificate CN=… expires on 2026-12-01 (in 9d, < 14d)`); when it is an intermediate, the notification's summary says so (\"An intermediate certificate (R3) expires in 9 days, inside the 14-day warning window.\"), as do the alert row and toast, and the monitor's Server panel and status page show the same expiry. The certificate window does not fail the check: the endpoint stays `up` and the warning is a distinct alert kind, so an aging certificate is distinguishable from an outage. The alert resolves when a renewed certificate is observed or the threshold is removed. A fully expired certificate fails the TLS handshake itself and therefore surfaces as a regular availability alert.",
         },
         {
           type: "paragraph",
@@ -706,7 +706,7 @@ export const ALERTING_PAGE: DocPage = {
         {
           type: "list",
           items: [
-            "A suppressed downstream alert still opens, still counts on the dashboard, still resolves and still drives incidents and status pages; only its notifications are withheld. The API reports it with `suppression_reason: \"dependency\"`, the alert list and dashboard flag it, and `GET /api/v1/alerts?suppressed=true` lists exactly those alerts.",
+            "A suppressed downstream alert still opens, still counts on the dashboard, still resolves and still drives incidents and status pages; only its notifications are withheld. The API reports it with `suppression_reason: \"dependency\"`, the alert list, dashboard and [dependency map](/docs/dependencies/#dependency-map) flag it, and `GET /api/v1/alerts?suppressed=true` lists exactly those alerts.",
             "The root cause's own DOWN and reminder notifications carry an **Also affecting** section naming the suppressed downstream monitors (`impacted_monitors` / `impacted_count`; the API exposes `impacted_count` on the alert), recomputed on every send.",
             "When the upstream recovers but the downstream is still down, the downstream stays quiet for `dependency_suppression_grace_seconds` (default 120) so a monitor that recovers one check later never pages. After the grace it pages as a normal DOWN, with escalation-tier delays counted from that moment rather than from when the outage began.",
             "A downstream that recovers while suppressed was never announced, so no recovery notification is sent for it. A downstream that paged before its upstream was detected keeps its recovery notification but stops sending reminders while the upstream explains it.",

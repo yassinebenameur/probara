@@ -1,6 +1,7 @@
 import {
-  Cable, CalendarClock, Code, Cylinder, Database, Flame, Folder, Globe, Leaf, MessageSquare, MousePointer2,
-  Network, Phone, PlugZap, Radio, Search, Server, Webhook, Zap,
+  AtSign, Cable, CalendarClock, Clock, Code, Cylinder, Database, DatabaseZap, Flame, Folder, Globe, Inbox, Leaf,
+  Mail, MessageSquare, MousePointer2, Network, Phone, PlugZap, Radio, Search, Send, Server, Terminal, Webhook,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import type { MonitorType } from '@/lib/types';
@@ -17,10 +18,17 @@ export const MONITOR_TYPE_ICONS: Record<MonitorType, LucideIcon> = {
   dns: Search,
   grpc: Network,
   tcp: PlugZap,
+  ssh: Terminal,
   sip: Phone,
   domain: CalendarClock,
+  udp: Send,
+  ntp: Clock,
+  smtp: AtSign,
+  imap: Inbox,
+  pop3: Mail,
   postgres: Database,
   mysql: Cylinder,
+  mssql: DatabaseZap,
   redis: Zap,
   mongodb: Leaf,
   rabbitmq: MessageSquare,

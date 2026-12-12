@@ -307,7 +307,7 @@ export default function DatabaseTargetPanel({
             </FormField>
           )}
 
-          {type === 'mysql' && (
+          {(type === 'mysql' || type === 'mssql') && (
             <FormField label="Database (optional)">
               {(control) => (
                 <>
@@ -319,7 +319,11 @@ export default function DatabaseTargetPanel({
                     placeholder="app"
                     className="input"
                   />
-                  <FieldHint>Default schema to select after connecting</FieldHint>
+                  <FieldHint>
+                    {type === 'mssql'
+                      ? "Database to use after logging in; default: the login's default database"
+                      : 'Default schema to select after connecting'}
+                  </FieldHint>
                 </>
               )}
             </FormField>
@@ -355,6 +359,7 @@ export default function DatabaseTargetPanel({
           hasStoredClientKey={hasStoredClientKey}
           cleared={cleared}
           setCleared={setCleared}
+          clientCert={meta.supportsClientCert}
           hasTLSMaterial={hasTLSMaterial}
           certsOpen={certsOpen}
           setCertsOpen={setCertsOpen}

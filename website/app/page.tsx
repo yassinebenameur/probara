@@ -1,20 +1,25 @@
 import Link from 'next/link';
 import {
   Activity,
+  ArrowLeftRight,
   ArrowRight,
   Boxes,
   Braces,
   Cable,
   CalendarClock,
   CircleDot,
+  Clock,
   CloudCog,
   Database,
   FileHeart,
   GitBranch,
   Globe2,
+  Inbox,
   KeyRound,
   Leaf,
   LockKeyhole,
+  Mail,
+  MailOpen,
   MapPin,
   MessageSquare,
   MonitorSmartphone,
@@ -38,7 +43,7 @@ import { SiteHeader } from '@/components/SiteHeader';
 
 const dataPlate = [
   ['Type', 'Self-hosted blackbox monitor'],
-  ['Protocols', '19 monitor types'],
+  ['Protocols', '26 monitor types'],
   ['Transport', 'NATS JetStream'],
   ['State', 'PostgreSQL'],
   ['Deploy', 'Docker Compose · Helm'],
@@ -64,8 +69,14 @@ const monitorGroups = [
       { name: 'DNS', icon: Search },
       { name: 'gRPC', icon: Network },
       { name: 'TCP', icon: CircleDot },
+      { name: 'UDP', icon: ArrowLeftRight },
+      { name: 'NTP', icon: Clock },
+      { name: 'SSH', icon: TerminalSquare },
       { name: 'SIP', icon: Send },
       { name: 'Domain expiry', icon: CalendarClock },
+      { name: 'SMTP', icon: Mail },
+      { name: 'IMAP', icon: Inbox },
+      { name: 'POP3', icon: MailOpen },
     ],
   },
   {
@@ -74,6 +85,7 @@ const monitorGroups = [
     monitors: [
       { name: 'PostgreSQL', icon: Database },
       { name: 'MySQL', icon: Database },
+      { name: 'SQL Server', icon: Database },
       { name: 'Redis', icon: Zap },
       { name: 'MongoDB', icon: Leaf },
       { name: 'RabbitMQ', icon: MessageSquare },
@@ -152,7 +164,7 @@ export default function HomePage() {
         <section className="signal-strip" aria-label="Platform highlights">
           <div className="signal-strip__inner">
             <div className="signal-stat">
-              <strong>19</strong>
+              <strong>26</strong>
               <span>monitor types across web, network, data, hosts, and journeys</span>
             </div>
             <div className="signal-stat">
@@ -355,7 +367,7 @@ export default function HomePage() {
         <section className="monitor-section" id="monitoring">
           <div className="section-shell monitor-layout">
             <div className="monitor-layout__sticky">
-              <span className="section-kicker">19 monitor types</span>
+              <span className="section-kicker">26 monitor types</span>
               <h2 className="section-heading">
                 Check the protocol, <em>not a proxy for it.</em>
               </h2>

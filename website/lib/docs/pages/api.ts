@@ -209,7 +209,7 @@ export const API_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "Collection APIs generally accept 1-based `page` and `page_size`. The default page size is 20 and the maximum 100; locations and the audit log default to 50 and allow up to 200, and dashboard recent-item limits are capped at 50. A `page_size` above the maximum is clamped to the maximum (the response's `page_size` shows the size used); a missing, non-numeric or non-positive `page` or `page_size` takes the default. Use returned total/page metadata where provided rather than inferring completion from a short page.",
+            "Collection APIs generally accept 1-based `page` and `page_size`. The default page size is 20 and the maximum 100; locations, the audit log and the certificate and domain inventory default to 50 and allow up to 200, and dashboard recent-item limits are capped at 50. A `page_size` above the maximum is clamped to the maximum (the response's `page_size` shows the size used); a missing, non-numeric or non-positive `page` or `page_size` takes the default. Use returned total/page metadata where provided rather than inferring completion from a short page.",
         },
         {
           type: "table",
@@ -237,6 +237,10 @@ export const API_PAGE: DocPage = {
             ],
             ["Maintenance", "`status`, `monitor_id`, `page`, `page_size`"],
             ["Mesh history", "`source`, `target`, and `hours`"],
+            [
+              "Certificate inventory",
+              "`expiring_within_days` and `changed_within_days` (whole days, 0 to 3650; anything else is a 400), `q`, `monitor_id` (one monitor's certificates; 404 for a monitor of another workspace), `page`, `page_size` (default 50, max 200); soonest expiry first",
+            ],
             [
               "Dashboard",
               "`range`, repeatable `tag`, and bounded recent-item limits",
@@ -387,7 +391,7 @@ export const API_PAGE: DocPage = {
             ],
             [
               "`GET /api/v1/monitors/dependency-graph`",
-              "Get all participating nodes and directed edges",
+              "Get all participating nodes and directed edges, with each node's paused and maintenance state, tags, dependency suppression setting, open availability alert (status, whether it is silenced and why, its root cause) and `impacted_count`, plus the workspace's `dependency_suppression` policy; see [the graph response](/docs/dependencies/#validation)",
             ],
             [
               "`POST /api/v1/monitors/dependency-suggestions`",
@@ -612,6 +616,35 @@ export const API_PAGE: DocPage = {
           type: "paragraph",
           text:
             "Overview ranges are `1h`, `24h`, `7d`, `30d`, `90d`, and `365d`, defaulting to `24h`. Dashboard group rows are tag-derived presentation, not group-monitor resources. Problem monitors are ordered by current state (down, degraded, unknown, up), then failed checks, before the limit applies, so a monitor that is down now is never cut. A group's `attention_count` counts members down or degraded now; failures earlier in the range show only in its uptime.",
+        },
+      ],
+    },
+    {
+      id: "inventory",
+      title: "Certificate and domain inventory endpoints",
+      blocks: [
+        {
+          type: "table",
+          columns: ["Method and path", "Response focus"],
+          rows: [
+            [
+              "`GET /api/v1/inventory/certificates`",
+              "The certificates the workspace's monitors see now, one entry per certificate, soonest expiry first: fields, `fingerprint` (`fingerprint_derived` when it is issuer + serial), the chain's `expires_at` and `days_until_expiry`, the monitors and `locations` that see it with each monitor's `tls_min_days_valid`, `changed_at` and `previous`; `summary` counts the whole inventory before filters",
+            ],
+            [
+              "`GET /api/v1/inventory/certificates/{monitor_id}/history`",
+              "Every certificate one monitor has kept (`history_cap`), in use first; 404 for a monitor of another workspace",
+            ],
+            [
+              "`GET /api/v1/inventory/domains`",
+              "Each domain monitor's last recorded registration, soonest expiry first: registrar, `expires_at`, `days_until_expiry` at read time, `min_days_valid`, statuses, `unknown_reason`, and `previous_expires_at`/`expiry_changed_at` after a renewal",
+            ],
+          ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "All three are reads, open to every role, scoped to the request's workspace; what they return and when rows appear is described under [Certificate and domain inventory](/docs/monitors/#inventory).",
         },
       ],
     },

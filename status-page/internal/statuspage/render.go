@@ -974,6 +974,13 @@ var typeLabels = map[models.MonitorType]string{
 	models.MonitorTypeWebSocket:        "WebSocket",
 	models.MonitorTypePrometheus:       "Prometheus",
 	models.MonitorTypeDomain:           "Domain expiry",
+	models.MonitorTypeUDP:              "UDP",
+	models.MonitorTypeNTP:              "NTP",
+	models.MonitorTypeSMTP:             "SMTP",
+	models.MonitorTypeIMAP:             "IMAP",
+	models.MonitorTypePOP3:             "POP3",
+	models.MonitorTypeSSH:              "SSH",
+	models.MonitorTypeMSSQL:            "SQL Server",
 }
 
 var typeBadges = map[models.MonitorType]string{
@@ -996,6 +1003,13 @@ var typeBadges = map[models.MonitorType]string{
 	models.MonitorTypeWebSocket:        "WS",
 	models.MonitorTypePrometheus:       "PROM",
 	models.MonitorTypeDomain:           "DOMN",
+	models.MonitorTypeUDP:              "UDP",
+	models.MonitorTypeNTP:              "NTP",
+	models.MonitorTypeSMTP:             "SMTP",
+	models.MonitorTypeIMAP:             "IMAP",
+	models.MonitorTypePOP3:             "POP3",
+	models.MonitorTypeSSH:              "SSH",
+	models.MonitorTypeMSSQL:            "DB",
 }
 
 func typeLabel(kind string) string {

@@ -3883,6 +3883,21 @@
       },
       "DependencyGraph": {
         "properties": {
+          "dependency_suppression": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "grace_seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "enabled",
+              "grace_seconds"
+            ],
+            "type": "object"
+          },
           "edges": {
             "items": {
               "properties": {
@@ -3909,14 +3924,90 @@
           "nodes": {
             "items": {
               "properties": {
+                "alert": {
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "root_cause_down_since": {
+                      "format": "date-time",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "root_cause_monitor_id": {
+                      "format": "uuid",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "root_cause_monitor_name": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "suppressed": {
+                      "type": "boolean"
+                    },
+                    "suppression_reason": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "triggered_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "triggered_at",
+                    "suppressed"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "current_state": {
                   "type": "string"
+                },
+                "dependency_suppression": {
+                  "type": "string"
+                },
+                "dependency_suppression_effective": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
                 },
                 "id": {
                   "format": "uuid",
                   "type": "string"
                 },
+                "impacted_count": {
+                  "type": "integer"
+                },
+                "in_maintenance": {
+                  "type": "boolean"
+                },
                 "last_state_change_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "maintenance_until": {
                   "format": "date-time",
                   "type": [
                     "null",
@@ -3926,6 +4017,15 @@
                 "name": {
                   "type": "string"
                 },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
                 "type": {
                   "type": "string"
                 }
@@ -3934,7 +4034,13 @@
                 "id",
                 "name",
                 "type",
-                "current_state"
+                "current_state",
+                "enabled",
+                "in_maintenance",
+                "tags",
+                "dependency_suppression",
+                "dependency_suppression_effective",
+                "impacted_count"
               ],
               "type": "object"
             },
@@ -3946,7 +4052,8 @@
         },
         "required": [
           "nodes",
-          "edges"
+          "edges",
+          "dependency_suppression"
         ],
         "type": "object"
       },
@@ -6069,15 +6176,25 @@
                 "basic_auth_password",
                 "secret_headers"
               ],
+              "imap": [
+                "password"
+              ],
               "mongodb": [
                 "connection_string",
                 "password",
                 "tls_client_key_pem"
               ],
+              "mssql": [
+                "connection_string",
+                "password"
+              ],
               "mysql": [
                 "connection_string",
                 "password",
                 "tls_client_key_pem"
+              ],
+              "pop3": [
+                "password"
               ],
               "postgres": [
                 "connection_string",
@@ -6103,6 +6220,14 @@
               ],
               "sip": [
                 "password"
+              ],
+              "smtp": [
+                "password"
+              ],
+              "ssh": [
+                "password",
+                "private_key",
+                "private_key_passphrase"
               ],
               "synthetic_api": [
                 "secret_variables"
@@ -11681,6 +11806,639 @@
                 "outcome",
                 "ip",
                 "user_agent"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "type": "object"
+      },
+      "certinventory.CertificateHistory": {
+        "properties": {
+          "history_cap": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "chain_expiring_subject": {
+                  "type": "string"
+                },
+                "chain_not_after": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "current": {
+                  "type": "boolean"
+                },
+                "days_until_expiry": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "dns_names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "expiring_subject": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "fingerprint_derived": {
+                  "type": "boolean"
+                },
+                "first_seen_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "issuer": {
+                  "type": "string"
+                },
+                "last_seen_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "locations": {
+                  "items": {
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "not_after": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "not_before": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "serial_number": {
+                  "type": "string"
+                },
+                "server_name": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fingerprint",
+                "fingerprint_derived",
+                "subject",
+                "issuer",
+                "serial_number",
+                "dns_names",
+                "first_seen_at",
+                "last_seen_at",
+                "current",
+                "locations"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "monitor": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "state",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "tls_min_days_valid": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "monitor",
+          "history_cap",
+          "items"
+        ],
+        "type": "object"
+      },
+      "certinventory.CertificatePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "chain_expiring_subject": {
+                  "type": "string"
+                },
+                "chain_not_after": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "changed_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "days_until_expiry": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "dns_names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "expiring_subject": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "fingerprint_derived": {
+                  "type": "boolean"
+                },
+                "first_seen_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "issuer": {
+                  "type": "string"
+                },
+                "last_seen_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "location_count": {
+                  "type": "integer"
+                },
+                "monitors": {
+                  "items": {
+                    "properties": {
+                      "certificates_in_use": {
+                        "type": "integer"
+                      },
+                      "changed_at": {
+                        "format": "date-time",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "first_seen_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "last_seen_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "locations": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "format": "uuid",
+                              "type": [
+                                "null",
+                                "string"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "monitor": {
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "type",
+                          "state",
+                          "enabled"
+                        ],
+                        "type": "object"
+                      },
+                      "previous": {
+                        "properties": {
+                          "fingerprint": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "type": "string"
+                          },
+                          "not_after": {
+                            "format": "date-time",
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "subject": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fingerprint",
+                          "subject",
+                          "issuer"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "server_name": {
+                        "type": "string"
+                      },
+                      "tls_min_days_valid": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "monitor",
+                      "locations",
+                      "certificates_in_use",
+                      "first_seen_at",
+                      "last_seen_at"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "not_after": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "not_before": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "serial_number": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fingerprint",
+                "fingerprint_derived",
+                "subject",
+                "issuer",
+                "serial_number",
+                "dns_names",
+                "first_seen_at",
+                "last_seen_at",
+                "monitors",
+                "location_count"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "monitor": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "state",
+              "enabled"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "summary": {
+            "properties": {
+              "changed_recently": {
+                "type": "integer"
+              },
+              "changed_recently_days": {
+                "type": "integer"
+              },
+              "expired": {
+                "type": "integer"
+              },
+              "expiring_soon": {
+                "type": "integer"
+              },
+              "expiring_soon_days": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total",
+              "expired",
+              "expiring_soon",
+              "expiring_soon_days",
+              "changed_recently",
+              "changed_recently_days"
+            ],
+            "type": "object"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "certinventory.DomainPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "days_until_expiry": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "domain": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "expiry_changed_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "last_seen_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "min_days_valid": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "monitor": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "type",
+                    "state",
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
+                "no_expiry_published": {
+                  "type": "boolean"
+                },
+                "on_hold": {
+                  "type": "boolean"
+                },
+                "previous_expires_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "registered": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ]
+                },
+                "registered_at": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "registrar": {
+                  "type": "string"
+                },
+                "renewal_grace": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "statuses": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "unknown_reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "monitor",
+                "domain",
+                "statuses",
+                "last_seen_at"
               ],
               "type": "object"
             },
@@ -17650,6 +18408,214 @@
         ]
       }
     },
+    "/inventory/certificates": {
+      "get": {
+        "description": "Every TLS certificate the workspace's monitors see right now, one entry per certificate (identity: the leaf's SHA-256 fingerprint; fingerprint_derived means issuer + serial, from a worker that predates fingerprints), soonest expiry first. expires_at and days_until_expiry are the chain's earliest expiry, the one the tls_expiry alert uses (expiring_subject names an intermediate when it expires first). Each entry lists the monitors and locations that see it, each monitor's tls_min_days_valid, certificates_in_use (above 1: its locations see different certificates), and changed_at plus the previous certificate when this one replaced another. summary counts the whole inventory before filters. A certificate is in use while a location the monitor runs at last saw it, within max(24 h, 3 monitor intervals). Rows appear as checks run; types that record certificates: those whose results carry a tls snapshot (HTTPS, SIP over TLS, TLS-wrapped TCP, gRPC, WSS, PostgreSQL, MySQL, MongoDB, RabbitMQ and more).",
+        "operationId": "list_certificate_inventory",
+        "parameters": [
+          {
+            "description": "Only certificates with at most this many days left (expired ones included), 0-3650.",
+            "in": "query",
+            "name": "expiring_within_days",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only certificates that replaced another on one of their monitors within this many days, 0-3650.",
+            "in": "query",
+            "name": "changed_within_days",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive match on subject, issuer, DNS name, fingerprint or monitor name.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the certificates this monitor sees (the response names it in monitor); 404 when it is not one of the workspace's monitors.",
+            "in": "query",
+            "name": "monitor_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "1-based page number (default 1).",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1-200 (default 50).",
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenant_id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/certinventory.CertificatePage"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List certificate inventory",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/certificates/{monitor_id}/history": {
+      "get": {
+        "description": "Every certificate one monitor has seen, in use first (current: the latest sighting of a location the monitor runs at, within max(24 h, 3 monitor intervals)), then by last sighting: when each was first and last seen, by which locations, and its expiry. Each monitor keeps the certificates in use plus its most recent earlier ones, up to history_cap.",
+        "operationId": "get_monitor_certificate_history",
+        "parameters": [
+          {
+            "description": "Monitor ID.",
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenant_id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/certinventory.CertificateHistory"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Get monitor certificate history",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/domains": {
+      "get": {
+        "description": "The registration each domain monitor last saw, soonest expiry first: registrar, expires_at with days_until_expiry at read time, the monitor's min_days_valid (absent: 30), statuses, and previous_expires_at/expiry_changed_at when the expiry moved (a renewal). An undetermined expiry has no expires_at and says why in unknown_reason; registered false means a registry reported the name as not registered.",
+        "operationId": "list_domain_inventory",
+        "parameters": [
+          {
+            "description": "1-based page number (default 1).",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1-200 (default 50).",
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenant_id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/certinventory.DomainPage"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List domain inventory",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
     "/locations": {
       "get": {
         "description": "Private locations (remote worker deployments that run checks from inside other networks), with worker connection state.",
@@ -19070,15 +20036,25 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -19104,6 +20080,14 @@
                       ],
                       "sip": [
                         "password"
+                      ],
+                      "smtp": [
+                        "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -19260,18 +20244,25 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
+                      "ntp",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": "string"
@@ -19714,7 +20705,7 @@
     },
     "/monitors/dependency-graph": {
       "get": {
-        "description": "The workspace's whole dependency graph: nodes (monitors with status) and edges from dependent to upstream.",
+        "description": "The workspace's whole dependency graph: nodes (monitors with status, paused and maintenance state, tags, dependency suppression setting, open availability alert with its root cause and whether it is silenced, and how many silenced alerts name it as root cause), edges from dependent to upstream, and the workspace's dependency suppression policy.",
         "operationId": "get_dependency_graph",
         "parameters": [
           {
@@ -20262,15 +21253,25 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -20296,6 +21297,14 @@
                       ],
                       "sip": [
                         "password"
+                      ],
+                      "smtp": [
+                        "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -20334,18 +21343,25 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
+                      "ntp",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": "string"
@@ -20534,15 +21550,25 @@
                         "basic_auth_password",
                         "secret_headers"
                       ],
+                      "imap": [
+                        "password"
+                      ],
                       "mongodb": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
                       ],
+                      "mssql": [
+                        "connection_string",
+                        "password"
+                      ],
                       "mysql": [
                         "connection_string",
                         "password",
                         "tls_client_key_pem"
+                      ],
+                      "pop3": [
+                        "password"
                       ],
                       "postgres": [
                         "connection_string",
@@ -20568,6 +21594,14 @@
                       ],
                       "sip": [
                         "password"
+                      ],
+                      "smtp": [
+                        "password"
+                      ],
+                      "ssh": [
+                        "password",
+                        "private_key",
+                        "private_key_passphrase"
                       ],
                       "synthetic_api": [
                         "secret_variables"
@@ -20732,18 +21766,25 @@
                       "group",
                       "grpc",
                       "http",
+                      "imap",
                       "mongodb",
+                      "mssql",
                       "mysql",
+                      "ntp",
                       "ping",
+                      "pop3",
                       "postgres",
                       "prometheus",
                       "push",
                       "rabbitmq",
                       "redis",
                       "sip",
+                      "smtp",
+                      "ssh",
                       "synthetic_api",
                       "synthetic_browser",
                       "tcp",
+                      "udp",
                       "websocket"
                     ],
                     "type": [
@@ -28027,6 +29068,9 @@
     },
     {
       "name": "incidents"
+    },
+    {
+      "name": "inventory"
     },
     {
       "name": "locations"

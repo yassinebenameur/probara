@@ -42,10 +42,10 @@ var betterStackHTTPTypes = map[string]bool{
 // betterStackSkipReasons explains, per monitor type, why there is nothing
 // faithful to import.
 var betterStackSkipReasons = map[string]string{
-	"udp":        "UDP checks are not implemented",
-	"smtp":       "an SMTP server check would degrade to a bare TCP connect",
-	"pop":        "a POP3 server check would degrade to a bare TCP connect",
-	"imap":       "an IMAP server check would degrade to a bare TCP connect",
+	"udp":        "a Better Stack UDP check is not translated - recreate it as a udp monitor with its payload and expected reply",
+	"smtp":       "Better Stack mail checks are not translated yet - recreate it as an smtp monitor",
+	"pop":        "Better Stack mail checks are not translated yet - recreate it as a pop3 monitor",
+	"imap":       "Better Stack mail checks are not translated yet - recreate it as an imap monitor",
 	"playwright": "a Playwright scenario cannot be translated - recreate it as a synthetic_browser monitor with steps",
 }
 

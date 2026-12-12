@@ -166,6 +166,10 @@ var workspacePurgePlan = []purgeStep{
 	byTenant("monitor_state_intervals"),
 	viaParent("monitor_location_state", `JOIN monitors m ON m.id = c.monitor_id WHERE m.tenant_id = $1`),
 	byTenant("monitor_config_versions"),
+	// The certificate inventory goes before locations, which its
+	// last_seen_location_id references ON DELETE SET NULL.
+	byTenant("monitor_certificates"),
+	byTenant("monitor_domain_registrations"),
 	viaParent("rollup_dirty", `JOIN monitors m ON m.id = c.monitor_id WHERE m.tenant_id = $1`),
 	// No foreign key from samples to series (a cascade across the
 	// partitioned table would be unbounded), so they go explicitly, per

@@ -18,7 +18,14 @@ export type MonitorType =
   | "mysql"
   | "websocket"
   | "prometheus"
-  | "domain";
+  | "domain"
+  | "udp"
+  | "ntp"
+  | "smtp"
+  | "imap"
+  | "pop3"
+  | "ssh"
+  | "mssql";
 
 // Secret config fields (passwords, connection strings) are write-only: the
 // API returns "***" in their place, and submitting "***" back keeps the
@@ -174,6 +181,52 @@ export interface TCPMonitorConfig {
   tls_server_name?: string;
   /** PEM CA certificates trusted besides the system store (requires use_tls). */
   tls_ca_pem?: string;
+}
+
+// Mail server monitors (shared/models/mail.go): handshake plus an optional
+// login; a check never sends, reads or deletes mail.
+export type MailSecurity = "none" | "starttls" | "tls";
+
+export interface MailServerConfig {
+  host: string;
+  /** Absent: the protocol's port for the security mode (25/587/465, 143/993, 110/995). */
+  port?: number;
+  security: MailSecurity;
+  /** The fields below need starttls or tls. */
+  tls_skip_verify?: boolean;
+  tls_server_name?: string;
+  /** Opens a tls_expiry alert under this many days left. */
+  tls_min_days_valid?: number;
+  username?: string;
+  /** Write-only: read back as "***". */
+  password?: string;
+  /** Lets security none send credentials in cleartext. */
+  allow_plaintext_auth?: boolean;
+}
+
+export interface SMTPMonitorConfig extends MailServerConfig {
+  /** Name sent in EHLO/HELO; "probara.invalid" when absent. */
+  ehlo_name?: string;
+  /** Substring the 220 greeting must contain. */
+  expect_banner?: string;
+}
+
+export type IMAPMonitorConfig = MailServerConfig;
+export type POP3MonitorConfig = MailServerConfig;
+
+// SSH server check (shared/models/ssh.go): key exchange, host key pin and an
+// optional login; no session, command or forwarding. password, private_key and
+// private_key_passphrase are secret, write-only; credentials are optional as a
+// whole, and a username alone logs nothing in.
+export interface SSHMonitorConfig {
+  host: string;
+  port?: number; // default 22
+  /** "SHA256:…" (OpenSSH fingerprint); a different host key fails the check. */
+  host_key_sha256?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  private_key?: string; // secret, write-only
+  private_key_passphrase?: string; // secret, write-only
 }
 
 export interface GroupMonitorConfig {
@@ -386,6 +439,24 @@ export interface MySQLMonitorConfig extends DBTLSMaterial {
   warn_latency_ms?: number;
 }
 
+// SQL Server (shared/models/mssql.go). No client certificates: only the CA
+// part of DBTLSMaterial applies.
+export interface MSSQLMonitorConfig extends DBTLSMaterial {
+  connection_string?: string; // secret, write-only
+  host?: string;
+  port?: number;
+  database?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  tls_enabled?: boolean;
+  tls_skip_verify?: boolean;
+  query?: string;
+  query_value_op?: DBQueryValueOp;
+  query_value?: string;
+  max_latency_ms?: number;
+  warn_latency_ms?: number;
+}
+
 export interface WebSocketMonitorConfig {
   url: string;
   headers?: Record<string, string>;
@@ -494,9 +565,37 @@ export type MonitorConfig =
   | MongoDBMonitorConfig
   | RabbitMQMonitorConfig
   | MySQLMonitorConfig
+  | MSSQLMonitorConfig
+  | SSHMonitorConfig
   | WebSocketMonitorConfig
   | PrometheusMonitorConfig
-  | DomainMonitorConfig;
+  | DomainMonitorConfig
+  | UDPMonitorConfig
+  | NTPMonitorConfig
+  | SMTPMonitorConfig
+  | IMAPMonitorConfig
+  | POP3MonitorConfig;
+
+// UDP request/reply (shared/models/udp.go). Exactly one of send (backslash
+// escapes decoded: \\ \n \r \t \0 \xHH) and send_hex; at least one of
+// expect (same escapes) and expect_regex. read_limit_bytes absent means 1024.
+export interface UDPMonitorConfig {
+  host: string;
+  port: number;
+  send?: string;
+  send_hex?: string;
+  expect?: string;
+  expect_regex?: string;
+  read_limit_bytes?: number;
+}
+
+// NTP server (shared/models/ntp.go). port absent means 123.
+export interface NTPMonitorConfig {
+  host: string;
+  port?: number;
+  max_offset_ms?: number;
+  max_stratum?: number;
+}
 
 // Domain registration expiry (shared/models/domain.go). min_days_valid absent
 // means 30 days.
