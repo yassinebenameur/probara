@@ -1,3 +1,26 @@
+# [2.1.0-alpha.4](https://github.com/yassinebenameur/probara/compare/v2.1.0-alpha.3...v2.1.0-alpha.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **dependencies:** keep the map's tag filter, refresh order and incident layout consistent ([287d0c8](https://github.com/yassinebenameur/probara/commit/287d0c8999f24640ff1961e425bb7a13689ae11f))
+* **inventory:** find previous certificates in one pass, settle cross-location chains and alert on expiry only for listed types ([b5fd05e](https://github.com/yassinebenameur/probara/commit/b5fd05eaa96f082cad24e122bb028fef280ea280))
+* **inventory:** keep the migration free of backfill locks and bound what counts as a certificate in use ([754b5d3](https://github.com/yassinebenameur/probara/commit/754b5d3135b5d07fb5b7c5bccf6632f62e1b2cf8))
+* **monitors:** match udp replies byte-wise, gate udp tests on write access and omit unknown ntp offsets ([875a947](https://github.com/yassinebenameur/probara/commit/875a947a9b830afb958e68f75fa361055c792064))
+* **monitors:** redact every wire form of a mail password and refresh stale importer and certificate notes ([f6b8dcb](https://github.com/yassinebenameur/probara/commit/f6b8dcbf5104fef4bd328cc02efbfc78f49704ec))
+* **monitors:** refuse file-reading mssql connection strings in every syntax and stop ssh checks before authentication ([022d51b](https://github.com/yassinebenameur/probara/commit/022d51bf978934dd19799d5f500ec1527dad1070))
+* **worker:** never drop tls options on redis and rabbitmq urls, dial once per check and report an unanswered handshake ([c6eb245](https://github.com/yassinebenameur/probara/commit/c6eb24505f3fb7dac5eed933bf7c8c79fece7cc8))
+* **worker:** use TLS for redis checks when it is enabled and list the certificate in the inventory ([22152d6](https://github.com/yassinebenameur/probara/commit/22152d6bdf03e5d6ec3426dc2306612128ab4189))
+
+
+### Features
+
+* **dependencies:** show root causes, impact paths and silenced alerts on a live dependency map ([8c13a7e](https://github.com/yassinebenameur/probara/commit/8c13a7eb63073cf09985b655ee5808a1fbf3be48))
+* **inventory:** add a certificate and domain inventory with change history ([42cd974](https://github.com/yassinebenameur/probara/commit/42cd97403fc19278b710cbd79466347a1ebf7782))
+* **monitors:** add smtp, imap and pop3 monitor types ([82da67a](https://github.com/yassinebenameur/probara/commit/82da67a75c5c22f7d872e9d4eb1c6cf81f63f086))
+* **monitors:** add ssh and mssql monitor types ([f6f81ba](https://github.com/yassinebenameur/probara/commit/f6f81badf890fd006075c5aa7ca14d19fb5185fa))
+* **monitors:** add udp and ntp monitor types ([f18abda](https://github.com/yassinebenameur/probara/commit/f18abda46c0a359bdb94612007508b2106de334e))
+
 # [2.1.0-alpha.3](https://github.com/yassinebenameur/probara/compare/v2.1.0-alpha.2...v2.1.0-alpha.3) (2026-11-24)
 
 
