@@ -1,3 +1,10 @@
+# [2.1.0-alpha.5](https://github.com/yassinebenameur/probara/compare/v2.1.0-alpha.4...v2.1.0-alpha.5) (2026-12-12)
+
+
+### Features
+
+* **website:** redesign the homepage with an interactive 3D incident demo ([cd88866](https://github.com/yassinebenameur/probara/commit/cd88866d9b41f61cfc3901ae763f9e12b4cea32c))
+
 # [2.1.0-alpha.4](https://github.com/yassinebenameur/probara/compare/v2.1.0-alpha.3...v2.1.0-alpha.4) (2026-12-12)
 
 
