@@ -26,7 +26,9 @@ npm run build
 ```
 
 The deployable site is written to `out/`. Routes use trailing slashes so static
-hosts can serve nested documentation pages without a rewrite fallback.
+hosts can serve nested documentation pages without a rewrite fallback. On
+Windows the postbuild script adds the dotted filenames that the Next.js
+router requests when prefetching nested pages.
 
 ## Site configuration
 

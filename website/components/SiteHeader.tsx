@@ -1,11 +1,13 @@
+'use client';
+
 import Link from 'next/link';
-import { ArrowUpRight, Menu } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Github, Menu } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 
 const links = [
   { href: '/#platform', label: 'Platform' },
   { href: '/#monitoring', label: 'Monitoring' },
-  { href: '/#deployment', label: 'Deploy' },
+  { href: '/#deployment', label: 'Deployment' },
   { href: '/docs/', label: 'Docs' },
 ];
 
@@ -41,15 +43,28 @@ export function SiteHeader({ docs = false }: { docs?: boolean }) {
               target="_blank"
               rel="noreferrer"
             >
-              GitHub
-              <ArrowUpRight size={14} />
+              <Github size={17} /> GitHub
             </a>
           )}
           <Link className="button button--primary button--small" href="/docs/getting-started/">
-            Get started
+            Get started <ArrowRight size={16} />
           </Link>
-          <details className="mobile-menu">
-            <summary aria-label="Open navigation">
+          <details
+            className="mobile-menu"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary')?.focus();
+              }
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onClick={(event) => {
+              if ((event.target as Element).closest('a')) event.currentTarget.open = false;
+            }}
+          >
+            <summary aria-label="Navigation">
               <Menu size={20} />
             </summary>
             <div className="mobile-menu__panel">

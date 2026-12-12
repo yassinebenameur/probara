@@ -73,7 +73,7 @@ JetStream and Postgres, with a Next.js app and a marketing/docs site.
   targets (`targets` subcommand); see its README
 - `web/` — Next.js operator UI (`components/monitors/MonitorForm.tsx` is the type registry;
   "instrument glass" design, surface contract at the top of `app/globals.css`)
-- `website/` — Next.js landing + docs site (flight-recorder design: orange accent, Archivo + Plex Mono)
+- `website/` — Next.js landing + docs site (light landing page, dark docs, orange accent, Geist Sans + Mono)
 - `docs/` — `architecture.md` (see below), `state-semantics.md`,
   `auth-and-rbac.md`, `location-worker-auth.md`, `correctness-notes.md`,
   `testing.md` (test suites and CI jobs), `monitoring-discovery.md`
@@ -539,7 +539,7 @@ or imported groups come back empty. Any other path that creates groups through
    `MonitorType`, so a missing icon does not compile), `SUPPORTED_TYPES` in `web/app/monitors/import/page.tsx`, `TYPE_LABELS` in
    `web/lib/monitor-type-labels.ts` (every operator-UI type label and its ≤ 5-char
    `badge`), and the type count + `monitorGroups` on the
-   landing page (`website/app/page.tsx`, three counts; `website/app/docs/page.tsx`,
+   landing page (`website/components/HomeSections.tsx`; `website/app/docs/page.tsx`,
    README). Also per type: the status page's target extractor
    (`newMonitorPresenters`, `status-page/internal/statuspage/presenter.go`),
    `monitorTarget`/`monitorTargetLabel` (`web/lib/monitor-utils.ts`), the
