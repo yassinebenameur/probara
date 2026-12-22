@@ -53,7 +53,7 @@ jobs:
       - run: make fmt
       - run: go vet ./...
       - name: Check CI selection and reporting
-        run: python3 -m unittest discover -s .github/workflows/scripts -p test_ci.py -v
+        run: python3 -m unittest discover -s .github/workflows/scripts -p 'test_[cs]*.py' -v
 
   go-unit:
     name: Go fast tests
@@ -274,7 +274,7 @@ jobs:
       - name: Generate controlled dataset
         run: python ai-service/training/generate.py --output ai-service/artifacts/dataset
       - name: Test contracts, packaging, server and synthetic fixtures
-        # test_ci.py runs once, in the Go formatting job.
+        # test_ci.py and test_sync_dev.py run once, in the Go formatting job.
         run: python -m pytest ai-service/tests .github/workflows/scripts/test_local_ai_artifact.py -m 'not checkpoint' --strict-markers -q -rs
 
   ai-checkpoint:

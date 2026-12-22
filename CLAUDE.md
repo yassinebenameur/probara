@@ -1922,6 +1922,11 @@ or imported groups come back empty. Any other path that creates groups through
   `SetLocations`). Which monitors never get a fast recheck (suspect or
   recovering) is one table, `monitorstate.FastRecheckExempt`; a new type
   whose interval floor is a rate limit goes there.
+- **`dev` must contain every stable release**: `release.yml`'s `sync-dev` job
+  runs `scripts/release/sync-dev-with-main.sh` after each release on `main`.
+  If it fails, merge `main` into `dev` by hand; there and on `dev` → `main`
+  PRs use a merge commit, never a squash, and never a `chore(release):`
+  subject (the workflow skips those).
 
 ## Commits and PRs
 
