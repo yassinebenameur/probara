@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.26.7-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 
 WORKDIR /build
 
@@ -18,9 +18,9 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X github.com/yassinebenameur/probara/shared/buildinfo.Version=${VERSION}" -o /app/worker ./worker/cmd/worker
 
 # Runtime stage
-FROM alpine:3.24
+FROM alpine:3.25
 
-RUN apk --no-cache add \
+RUN apk --no-cache upgrade && apk --no-cache add \
     ca-certificates \
     tzdata \
     chromium \

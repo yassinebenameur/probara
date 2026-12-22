@@ -23,7 +23,7 @@ jobs:
     outputs:
       ai_validation: ${{ steps.changes.outputs.ai_validation }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # The merge base needs history, but a name-only diff needs no blobs.
           fetch-depth: 0
@@ -43,10 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -64,10 +64,10 @@ jobs:
       DOCKER_HOST: unix:///tmp/probara-unit-no-docker.sock
       PROBARA_TEST_POSTGRES_DSN: ''
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -83,7 +83,7 @@ jobs:
       - name: Summarize cases and package timings
         if: always()
         run: python3 .github/workflows/scripts/ci.py go-report "$RUNNER_TEMP/go-unit.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: go-log-unit
@@ -116,10 +116,10 @@ jobs:
       # Each fixture creates and drops its own database on this job's server.
       PROBARA_TEST_POSTGRES_DSN: postgres://probara:probara@localhost:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -142,13 +142,13 @@ jobs:
       - name: Summarize cases and package timings
         if: always()
         run: python3 .github/workflows/scripts/ci.py go-report "$RUNNER_TEMP/go-${{ matrix.shard }}.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: go-log-${{ matrix.shard }}
           path: ${{ runner.temp }}/go-${{ matrix.shard }}.jsonl
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage-${{ matrix.shard }}
@@ -174,13 +174,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # LFS bandwidth is metered; only the local-ai job needs the model files.
           lfs: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -214,7 +214,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Render the base Compose file
@@ -242,9 +242,7 @@ jobs:
 
   ai-fast:
     name: AI fast tests
-    # Pinned: the Python 3.13.3 the AI jobs need has no build for the image
-    # ubuntu-latest now resolves to; move it together with python-version.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       PYTHONDONTWRITEBYTECODE: '1'
@@ -252,12 +250,12 @@ jobs:
       HF_HUB_OFFLINE: '1'
       TRANSFORMERS_OFFLINE: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.13.3'
+          python-version: '3.13.18'
           cache: pip
           cache-dependency-path: |
             ai-service/requirements.lock
@@ -283,7 +281,7 @@ jobs:
     name: AI checkpoint validation
     needs: changes
     if: needs.changes.outputs.ai_validation == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # An approved checkpoint adds the held-out reproduction (2000 int8 CPU
     # decisions) on top of the base fetch and composition.
     timeout-minutes: 75
@@ -296,7 +294,7 @@ jobs:
       # LFS bandwidth is metered and this job runs on every push, so the
       # objects are cached by their oids and pulled only when a head changes.
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -305,7 +303,7 @@ jobs:
         run: echo "key=$(git lfs ls-files --long | sort | sha256sum | cut -c1-32)" >>"$GITHUB_OUTPUT"
 
       - name: Restore Git LFS objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs/objects
           key: local-ai-lfs-${{ steps.lfs.outputs.key }}
@@ -314,9 +312,9 @@ jobs:
       - name: Pull Git LFS head weights
         run: git lfs pull --include 'ai-service/artifacts/*/head.safetensors'
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.13.3'
+          python-version: '3.13.18'
           cache: pip
           cache-dependency-path: |
             ai-service/requirements.lock
@@ -342,7 +340,7 @@ jobs:
       # Keyed on the pinned Hugging Face revision: a new pin is a new entry.
       - name: Restore pinned base checkpoint
         id: base-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LAYA_BASE }}
           key: laya-base-${{ steps.base.outputs.revision }}
@@ -357,7 +355,7 @@ jobs:
       # this job does not cost another 650 MB fetch on the next run.
       - name: Save pinned base checkpoint
         if: steps.base-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.LAYA_BASE }}
           key: laya-base-${{ steps.base.outputs.revision }}
@@ -425,12 +423,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
       # Coverage is uploaded before the result check, so a failing shard
       # still reports the profiles the other shards produced.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: coverage-*
@@ -462,7 +460,7 @@ jobs:
     needs: [changes, ai-fast, ai-checkpoint]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Verify selected AI results

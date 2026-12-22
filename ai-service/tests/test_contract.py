@@ -46,6 +46,14 @@ def test_historical_means_another_catalogue():
     assert not historical({"catalogue": VERSION})
 
 
+def test_historical_means_another_cpu_format():
+    # cpu_format records the torch the held-out evidence was produced with.
+    assert historical({"catalogue": VERSION, "cpu_format": {**CPU_FORMAT, "torch": "2.8.0"}})
+    assert not historical({"catalogue": VERSION, "cpu_format": CPU_FORMAT})
+    # Not yet validated on CPU: a candidate, not a record.
+    assert not historical({"catalogue": VERSION})
+
+
 def test_failing_checkpoint_blocks_startup(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"release_approved": False}))
     with pytest.raises(ValueError, match="release gates"): verify_artifact(tmp_path)

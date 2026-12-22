@@ -39,14 +39,29 @@ def options(task, catalogue=None):
     return {key: value["description"] for key, value in (catalogue or CATALOGUE)[task].items()}
 
 
-def historical(manifest):
-    """True when an artifact was trained under another catalogue than the current one.
+def historical_reason(manifest):
+    """Why an artifact is a historical record, or "" when the current service could serve it.
 
-    Such an artifact is a historical record: its option texts are not the
-    ones this service validates requests against, so verify_artifact refuses
-    to serve it and it can never be shipped, whatever its release flags say.
+    Historical means trained under another catalogue than the current one
+    (its option texts are not the ones this service validates requests
+    against), or validated under another CPU format than probara_ai.cpu's
+    (its held-out evidence covers a different encoder preparation, such as
+    an older torch). verify_artifact refuses to serve such an artifact and it
+    can never be shipped, whatever its release flags say. A manifest without
+    cpu_format is a candidate not yet validated on CPU, not a record.
     """
-    return manifest.get("catalogue") != VERSION
+    from probara_ai.cpu import CPU_FORMAT
+    if manifest.get("catalogue") != VERSION:
+        return f"trained under catalogue {manifest.get('catalogue')!r}, this service uses {VERSION}"
+    if manifest.get("cpu_format", CPU_FORMAT) != CPU_FORMAT:
+        return (f"validated under CPU format {manifest.get('cpu_format')!r}, "
+                f"this service runs {CPU_FORMAT!r}")
+    return ""
+
+
+def historical(manifest):
+    """True for a historical record (historical_reason): never served, never shipped."""
+    return bool(historical_reason(manifest))
 
 
 def validate_evidence(task, evidence):

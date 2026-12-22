@@ -9,7 +9,7 @@
 
 set -e
 
-OCB_VERSION=${OCB_VERSION:-"v0.159.0"}
+OCB_VERSION=${OCB_VERSION:-"v0.167.0"}
 BUILD_DIR=${BUILD_DIR:-"./static/collector"}
 DIST_DIR="collector/dist"
 

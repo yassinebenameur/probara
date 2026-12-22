@@ -20,7 +20,7 @@ services:
       - probara-network
 
   nats:
-    image: nats:2.10-alpine
+    image: nats:2.14-alpine
     container_name: probara-nats
     command:
       - "-js"
@@ -486,7 +486,7 @@ services:
   # Test OIDC IdP for SSO development: docker compose --profile sso up
   # Log in as admin@example.com / password (see infra/dex/config.yaml).
   dex:
-    image: ghcr.io/dexidp/dex:v2.41.1
+    image: ghcr.io/dexidp/dex:v2.46.1
     container_name: probara-dex
     profiles: ["sso"]
     command: ["dex", "serve", "/etc/dex/config.yaml"]

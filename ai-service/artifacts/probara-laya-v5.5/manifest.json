@@ -1,0 +1,47 @@
+{
+  "version": "probara-laya-v5.5",
+  "catalogue": "probara-evidence-v2",
+  "state_format": 3,
+  "release_approved": true,
+  "base": {
+    "repo": "convaiinnovations/laya-multilingual",
+    "revision": "1720e3e3357cfe1e281542e223f8273b0890ca34",
+    "model_sha256": "9d628fd971b700382ac6f65920a86f149777b2e748e0c955fb3b19695aa8f204"
+  },
+  "upstream_commit": "68804629e8ccd9d616d48a40e87de9fabbeae069",
+  "head_sha256": "2af5c9c28bfd01215f3afd23670ad220a3388da83e01a2bb6c69b604b8aa9b13",
+  "cpu_format": {
+    "encoder": "dynamic-int8-linear",
+    "head": "float32",
+    "backend": "qnnpack",
+    "torch": "2.16.0"
+  },
+  "reversioned_from": {
+    "version": "probara-laya-v5.4",
+    "cpu_format": {
+      "encoder": "dynamic-int8-linear",
+      "head": "float32",
+      "backend": "qnnpack",
+      "torch": "2.8.0"
+    }
+  },
+  "files": {
+    "LICENSE": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+    "THIRD-PARTY-NOTICES": "5bc1b9063120477f7f9f29ae8645c0e544973e72ca83636e9b125a0db075337b",
+    "base-model-card.md": "e85d16c3fe35fe7094ef51a7cfa81144a5cc07558e5faddcff753a8153e38a0b",
+    "calibration.json": "0a6bb5ff5797ea91cb2c795f0ec077947b1a7d261b8671667bf8f5f94a4b4cf1",
+    "cpu-evaluation.json": "c5496011485e80816fe0f3c478230aa9a98dd5c22d78d73296adbb2a3e9ad563",
+    "evaluation.json": "865912d910b475a7604f167aac48847c9542b1e25812e620225e09c9f1feb756",
+    "head.safetensors": "2af5c9c28bfd01215f3afd23670ad220a3388da83e01a2bb6c69b604b8aa9b13",
+    "provenance.json": "f10af77e308fdcc01670c98b551b4ee8163865934de7787563b140cc816263cc",
+    "rl_agent_config.json": "e7e0bb039e15c7ab159117b936dbf96b39e68c4c35bbdaf3fa4a19f17ba1c33d",
+    "training-config.json": "d6b320ecffd2aa101b5e87d6bb074066afc26694e4db7cc097d27ba7e4b1fd70",
+    "upstream.json": "8b31acdc3f8c069dbae948a6330654494625ac920df085e050d1b67844e64acb"
+  },
+  "composed": {
+    "encoder/config.json": "6c73cede8d4f4a21e8bb3aaa5eb813d112fc4bccf29e3c7835f3d8ee431ca828",
+    "model.safetensors": "178c34d80debe9df7e932ee93803da60e08e8c79f55995ff6da44be6c13c79fa",
+    "tokenizer/tokenizer.json": "609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f",
+    "tokenizer/tokenizer_config.json": "18b81d4e6c051e8ab892b69f7de3c1415d3a03503533447e7aa0e7015365b450"
+  }
+}

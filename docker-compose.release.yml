@@ -221,7 +221,7 @@ services:
   # drops every other client-address header (X-Real-IP, True-Client-IP,
   # Forwarded, ...), so a client-sent one never gets past it.
   edge:
-    image: caddy:2.11.4-alpine
+    image: caddy:2.11.9-alpine
     container_name: probara-edge
     environment:
       # 127.0.0.1/32 trusts nothing outside the container: the TCP peer is

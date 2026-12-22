@@ -6,12 +6,16 @@
     "release:dry-run": "semantic-release --dry-run"
   },
   "devDependencies": {
-    "@semantic-release/changelog": "^6.0.3",
-    "@semantic-release/commit-analyzer": "^13.0.1",
-    "@semantic-release/exec": "^7.1.0",
-    "@semantic-release/git": "^10.0.1",
-    "@semantic-release/github": "^11.0.6",
-    "@semantic-release/release-notes-generator": "^14.1.1",
-    "semantic-release": "^25.0.9"
+    "@semantic-release/changelog": "^8.0.0",
+    "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/exec": "^8.0.1",
+    "@semantic-release/git": "^12.0.0",
+    "@semantic-release/github": "^13.0.2",
+    "@semantic-release/release-notes-generator": "^15.0.1",
+    "npm": "file:scripts/release/npm-stub",
+    "semantic-release": "^26.0.3"
+  },
+  "overrides": {
+    "npm": "$npm"
   }
 }
