@@ -209,7 +209,8 @@ the int8 dynamic encoder rounds activations at every layer, so float noise
 that a new torch introduces moves the decision logits. A transformers or
 tokenizers upgrade can move them too, but keeps the approval: `CPU_FORMAT`
 records torch only, so CI's held-out `reproduce` step is the check there.
-Validate a new version if it reports moved metrics. To
+Small moves between platforms are normal and only warned about; validate a
+new version if the gate stops holding or the moves grow after the upgrade. To
 ship the same head again without retraining,
 
 ```sh

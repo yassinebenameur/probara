@@ -273,6 +273,9 @@ Disclosures:
   weights. The CI-style reproduction (`local_ai_artifact.py reproduce`, the
   `Runtime` code path) also scored it once on the developer machine. Nothing
   was selected on it, and no setting was changed after either look.
+- CI's linux/amd64 reproduction scored the partition once more, and the gate
+  holds there: RCA coverage 99.8% and accuracy 99.9%, dependency coverage
+  94.9% and accuracy 97.4%.
 - The v5.4 benchmark figures above were measured under torch 2.8.0; v5.5
   has not been benchmarked.
 - Everything said under v5.4's disclosures about the guard, the corpus and
