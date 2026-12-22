@@ -23,7 +23,7 @@ jobs:
     outputs:
       ai_validation: ${{ steps.changes.outputs.ai_validation }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # The merge base needs history, but a name-only diff needs no blobs.
           fetch-depth: 0
@@ -43,17 +43,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - run: make fmt
       - run: go vet ./...
       - name: Check CI selection and reporting
-        run: python3 -m unittest discover -s .github/workflows/scripts -p test_ci.py -v
+        run: python3 -m unittest discover -s .github/workflows/scripts -p 'test_[cs]*.py' -v
 
   go-unit:
     name: Go fast tests
@@ -64,21 +64,26 @@ jobs:
       DOCKER_HOST: unix:///tmp/probara-unit-no-docker.sock
       PROBARA_TEST_POSTGRES_DSN: ''
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - run: go mod download
+      # The ping checker's live test opens an unprivileged ICMP socket; the
+      # runner's default ping_group_range excludes every group, and a skipped
+      # test fails the report as a missing dependency.
+      - name: Allow unprivileged ICMP sockets
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - name: Run fast suite with race detection
         shell: bash
         run: go test -json -tags=unit -race -count=1 -timeout=10m ./... 2>&1 | tee "$RUNNER_TEMP/go-unit.jsonl"
       - name: Summarize cases and package timings
         if: always()
         run: python3 .github/workflows/scripts/ci.py go-report "$RUNNER_TEMP/go-unit.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: go-log-unit
@@ -111,14 +116,19 @@ jobs:
       # Each fixture creates and drops its own database on this job's server.
       PROBARA_TEST_POSTGRES_DSN: postgres://probara:probara@localhost:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - run: go mod download
+      # The ping checker's live test opens an unprivileged ICMP socket; the
+      # runner's default ping_group_range excludes every group, and a skipped
+      # test fails the report as a missing dependency.
+      - name: Allow unprivileged ICMP sockets
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - name: Verify browser dependency
         if: matrix.shard == 'alerting-worker'
         run: command -v google-chrome || command -v chromium || command -v chromium-browser
@@ -132,13 +142,13 @@ jobs:
       - name: Summarize cases and package timings
         if: always()
         run: python3 .github/workflows/scripts/ci.py go-report "$RUNNER_TEMP/go-${{ matrix.shard }}.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: go-log-${{ matrix.shard }}
           path: ${{ runner.temp }}/go-${{ matrix.shard }}.jsonl
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage-${{ matrix.shard }}
@@ -164,13 +174,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # LFS bandwidth is metered; only the local-ai job needs the model files.
           lfs: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -199,6 +209,37 @@ jobs:
           NEXT_TELEMETRY_DISABLED: 1
         run: npm run build
 
+  release-compose:
+    name: Release Compose and installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Render the base Compose file
+        run: docker compose config --quiet
+      # Dummy values for every ${VAR:?} in docker-compose.release.yml; nothing
+      # is pulled or started.
+      - name: Render the release Compose override
+        env:
+          POSTGRES_PASSWORD: ci-postgres
+          NATS_PLATFORM_PASSWORD: ci-nats
+          PROBARA_VERSION: 0.0.0-ci
+          LOCAL_AI_TOKEN: ci-local-ai-token
+          PROBARA_SECRETS_KEY: ci-secrets-key
+          ADMIN_JWT_SECRET: ci-admin-jwt-secret
+          STATUS_PAGE_PREVIEW_SECRET: ci-preview-secret
+          NATS_LOCATION_AUTH_ISSUER_SEED: SACISEED
+          NATS_LOCATION_AUTH_ISSUER_PUBLIC_KEY: ACIPUBLIC
+          BOOTSTRAP_SETUP_CODE: CICI-CICI-CICI-CICI
+          STATUS_PAGE_SESSION_SECRET: ci-status-page-session-secret
+          STATUS_PAGE_INTERNAL_TOKEN: ci-status-page-internal-token
+        run: docker compose -f docker-compose.yml -f docker-compose.release.yml config --quiet
+      # Only the docker CLI: the issuer pair is pre-seeded and nothing starts.
+      - name: Check the installer's .env handling
+        run: bash scripts/test-install.sh
+
   ai-fast:
     name: AI fast tests
     runs-on: ubuntu-latest
@@ -209,12 +250,12 @@ jobs:
       HF_HUB_OFFLINE: '1'
       TRANSFORMERS_OFFLINE: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.13.3'
+          python-version: '3.13.18'
           cache: pip
           cache-dependency-path: |
             ai-service/requirements.lock
@@ -233,7 +274,7 @@ jobs:
       - name: Generate controlled dataset
         run: python ai-service/training/generate.py --output ai-service/artifacts/dataset
       - name: Test contracts, packaging, server and synthetic fixtures
-        # test_ci.py runs once, in the Go formatting job.
+        # test_ci.py and test_sync_dev.py run once, in the Go formatting job.
         run: python -m pytest ai-service/tests .github/workflows/scripts/test_local_ai_artifact.py -m 'not checkpoint' --strict-markers -q -rs
 
   ai-checkpoint:
@@ -253,7 +294,7 @@ jobs:
       # LFS bandwidth is metered and this job runs on every push, so the
       # objects are cached by their oids and pulled only when a head changes.
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -262,7 +303,7 @@ jobs:
         run: echo "key=$(git lfs ls-files --long | sort | sha256sum | cut -c1-32)" >>"$GITHUB_OUTPUT"
 
       - name: Restore Git LFS objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs/objects
           key: local-ai-lfs-${{ steps.lfs.outputs.key }}
@@ -271,9 +312,9 @@ jobs:
       - name: Pull Git LFS head weights
         run: git lfs pull --include 'ai-service/artifacts/*/head.safetensors'
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.13.3'
+          python-version: '3.13.18'
           cache: pip
           cache-dependency-path: |
             ai-service/requirements.lock
@@ -299,7 +340,7 @@ jobs:
       # Keyed on the pinned Hugging Face revision: a new pin is a new entry.
       - name: Restore pinned base checkpoint
         id: base-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LAYA_BASE }}
           key: laya-base-${{ steps.base.outputs.revision }}
@@ -314,7 +355,7 @@ jobs:
       # this job does not cost another 650 MB fetch on the next run.
       - name: Save pinned base checkpoint
         if: steps.base-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.LAYA_BASE }}
           key: laya-base-${{ steps.base.outputs.revision }}
@@ -382,12 +423,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
       # Coverage is uploaded before the result check, so a failing shard
       # still reports the profiles the other shards produced.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: coverage-*
@@ -419,7 +460,7 @@ jobs:
     needs: [changes, ai-fast, ai-checkpoint]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Verify selected AI results

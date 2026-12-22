@@ -57,7 +57,7 @@ export const ARCHITECTURE_PAGE: DocPage = {
             ],
             [
               "`worker/`",
-              "HTTP, ping, DNS, gRPC, SIP, TCP, database, broker, WebSocket, Prometheus query, and synthetic execution",
+              "HTTP, ping, DNS, gRPC, SIP, TCP, mail server (SMTP, IMAP, POP3), database, broker, WebSocket, Prometheus query, and synthetic execution",
               "Application CRUD. Check execution never touches PostgreSQL; only platform workers' optional notification and AI consumers and the AI triage relay write to it (private-location workers get no database credentials)",
             ],
             [
@@ -202,7 +202,7 @@ export const ARCHITECTURE_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "For a single execution stream, `failure` and `error` outcomes increment the [consecutive-failure counter](/docs/monitors/#scheduling-and-state). Before the configured threshold the monitor is `suspect`; at the threshold it is `down`. A successful result resets the counter and returns the state to `up`.",
+            "For a single execution stream, `failure` and `error` outcomes increment the [consecutive-failure counter](/docs/monitors/#scheduling-and-state). Before the configured threshold the monitor is `suspect`; at the threshold it is `down`. A successful result resets the counter and returns the state to `up`, except from `down`, which needs the monitor's `recovery_threshold` successes in a row (default 1) and stays `down` until then.",
         },
         {
           type: "paragraph",

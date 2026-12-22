@@ -16,6 +16,7 @@ import (
 	"github.com/gobwas/ws/wsutil"
 
 	"github.com/yassinebenameur/probara/shared/models"
+	"github.com/yassinebenameur/probara/shared/tlscert"
 )
 
 // WebSocketChecker implements Checker for WebSocket monitors: a full ws:// or
@@ -40,6 +41,9 @@ type wsMetricsEnvelope struct {
 type wsMetrics struct {
 	Subprotocol string `json:"subprotocol,omitempty"`
 	TLSVersion  string `json:"tls_version,omitempty"`
+	// TLS is the server certificate of a wss:// handshake (shared/tlscert
+	// owns where readers find it: websocket.tls).
+	TLS *tlscert.Info `json:"tls,omitempty"`
 	// LatencyWarnMs mirrors the database checkers: set when the check
 	// succeeded but exceeded warn_latency_ms.
 	LatencyWarnMs *int64 `json:"latency_warn_ms,omitempty"`
@@ -104,7 +108,9 @@ func (c *WebSocketChecker) Check(ctx context.Context, configRaw json.RawMessage,
 
 	metrics := wsMetrics{Subprotocol: hs.Protocol}
 	if tlsConn, ok := conn.(*tls.Conn); ok {
-		metrics.TLSVersion = tlsVersionName(tlsConn.ConnectionState().Version)
+		state := tlsConn.ConnectionState()
+		metrics.TLSVersion = tlsVersionName(state.Version)
+		metrics.TLS = certInfo(state, u.Hostname())
 	}
 
 	// The handshake consumed the ctx deadline; the message exchange below

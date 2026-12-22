@@ -39,7 +39,7 @@ jobs:
       version: ${{ steps.gate.outputs.version }}
     steps:
     - name: Checkout code
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         # Stdlib only: reads manifest.json and cpu-evaluation.json.
         lfs: false
@@ -115,7 +115,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         # LFS bandwidth is metered: only the local-ai build pulls, and only
         # the shipped checkpoint's head (the Dockerfile copies nothing else).
@@ -145,11 +145,11 @@ jobs:
 
     - name: Set up Docker Buildx
       if: env.BUILD_IMAGE == 'true'
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@v4
 
     - name: Log in to Container Registry
       if: startsWith(github.ref, 'refs/tags/v') && env.BUILD_IMAGE == 'true'
-      uses: docker/login-action@v3
+      uses: docker/login-action@v4
       with:
         registry: ${{ env.REGISTRY }}
         username: ${{ github.actor }}
@@ -158,7 +158,7 @@ jobs:
     - name: Extract metadata
       id: meta
       if: env.BUILD_IMAGE == 'true'
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@v6
       with:
         images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image_suffix }}
         tags: |
@@ -172,7 +172,7 @@ jobs:
 
     - name: Build and push Docker image
       if: env.BUILD_IMAGE == 'true'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: ${{ matrix.context }}
         file: ${{ matrix.dockerfile }}
@@ -183,8 +183,13 @@ jobs:
         # overwrite the others' cache manifest.
         cache-from: type=gha,scope=${{ matrix.image_suffix }}
         cache-to: type=gha,scope=${{ matrix.image_suffix }},mode=${{ matrix.cache_mode || 'max' }}
+        # VERSION is stamped into shared/buildinfo by every Go Dockerfile (the
+        # release version on tags, the branch name otherwise); the api derives
+        # its default LOCATION_WORKER_IMAGE tag from it. Dockerfiles that do
+        # not declare the arg ignore it.
         build-args: |
           BUILDKIT_INLINE_CACHE=1
+          VERSION=${{ steps.meta.outputs.version }}
           ${{ matrix.image_suffix == 'local-ai' && format('LAYA_GIT_URL={0}', env.LAYA_GIT_URL) || '' }}
           ${{ matrix.image_suffix == 'local-ai' && format('HF_ENDPOINT={0}', env.HF_ENDPOINT) || '' }}
 

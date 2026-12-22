@@ -1,12 +1,15 @@
 import type {
   GRPCMetricsEnvelope,
   HTTPMetricsEnvelope,
+  PingMetricsEnvelope,
   PushMetrics,
   SIPMetricsEnvelope,
   SyntheticAPIMetricsEnvelope,
   SyntheticBrowserMetricsEnvelope,
   TCPMetricsEnvelope,
   WebSocketMetricsEnvelope,
+  UDPMetricsEnvelope,
+  NTPMetricsEnvelope,
 } from './check-metrics';
 
 // Check Result types
@@ -20,12 +23,15 @@ export interface CheckResult {
   metrics_data?:
     | PushMetrics
     | HTTPMetricsEnvelope
+    | PingMetricsEnvelope
     | GRPCMetricsEnvelope
     | TCPMetricsEnvelope
     | WebSocketMetricsEnvelope
     | SIPMetricsEnvelope
     | SyntheticAPIMetricsEnvelope
-    | SyntheticBrowserMetricsEnvelope;
+    | SyntheticBrowserMetricsEnvelope
+    | UDPMetricsEnvelope
+    | NTPMetricsEnvelope;
   location_id?: string; // Absent = default fleet
   location_name?: string;
   created_at: string;

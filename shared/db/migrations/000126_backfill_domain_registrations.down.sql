@@ -1,0 +1,5 @@
+-- Intentionally no-op.
+-- 000126 only copies existing registration snapshots into
+-- monitor_domain_registrations, and from then on the ingest writes the same
+-- rows; deleting them here could not tell the two apart and would drop live
+-- inventory. The table itself goes with 000125's down migration.

@@ -1,0 +1,6 @@
+{
+  "name": "npm",
+  "version": "999.0.0",
+  "private": true,
+  "description": "Empty stand-in for the npm CLI, which @semantic-release/npm installs as a dependency. Releases here never use that plugin (.releaserc.json lists its own), and the real package bundles dependencies with open advisories that no override can reach. The npm on PATH is unaffected. The version is high so scanners do not match it against old npm releases."
+}

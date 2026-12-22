@@ -1,0 +1,3 @@
+-- Intentionally no-op.
+-- 000127 removed a setting that did nothing on these types (no alert reads
+-- it), and the values are not kept, so there is nothing to put back.

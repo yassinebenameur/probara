@@ -5,6 +5,7 @@ package alerter
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	shareddb "github.com/yassinebenameur/probara/shared/db"
 	"github.com/yassinebenameur/probara/shared/testutil"
+	"github.com/yassinebenameur/probara/shared/tlscert"
 )
 
 // insertHTTPMonitor inserts an enabled http monitor with the given config JSON.
@@ -103,8 +105,8 @@ func TestEvaluateTLSExpiryOpensAndResolves(t *testing.T) {
 	if threshold != 14 {
 		t.Errorf("threshold_value = %v, want 14", threshold)
 	}
-	if lastError != "tls: expires in 11d (< 14d)" {
-		t.Errorf("last_error = %q, want %q", lastError, "tls: expires in 11d (< 14d)")
+	if !strings.HasPrefix(lastError, "tls: certificate expires on ") || !strings.HasSuffix(lastError, " (in 11d, < 14d)") {
+		t.Errorf("last_error = %q, want the leaf's date and \"(in 11d, < 14d)\"", lastError)
 	}
 
 	// Idempotent: a second pass while still inside the window must not duplicate.
@@ -166,6 +168,39 @@ func TestEvaluateTLSExpiryOrphanResolution(t *testing.T) {
 	}
 }
 
+// Only tlscert.ExpiryAlertTypes alert: a monitor of another certificate-
+// recording type whose stored config still carries tls_min_days_valid (saved
+// before the API refused it) is not evaluated, however close its expiry.
+func TestEvaluateTLSExpiryOnlyAlertingTypes(t *testing.T) {
+	ctx := context.Background()
+	dbClient, cleanup := testutil.SetupPostgresDB(ctx, t)
+	defer cleanup()
+
+	tenantID := testutil.InsertTenant(ctx, t, dbClient, "alerter")
+	now := time.Now().UTC()
+	notAfter := now.Add(3*24*time.Hour + time.Hour).Format(time.RFC3339)
+	monitors := map[string]uuid.UUID{}
+	for _, typ := range tlscert.Types() {
+		id := insertTLSMonitor(ctx, t, dbClient, tenantID, typ, typ, `{"tls_min_days_valid":14}`)
+		insertMetricsDataResult(ctx, t, dbClient, tenantID, id, now.Add(-10*time.Second),
+			fmt.Sprintf(`{%q:{"tls":{"not_after":%q,"days_until_expiry":3}}}`, typ, notAfter))
+		monitors[typ] = id
+	}
+
+	if err := newHostMetricAlerter(dbClient).evaluateTLSExpiry(ctx); err != nil {
+		t.Fatalf("evaluateTLSExpiry error = %v", err)
+	}
+	for typ, id := range monitors {
+		want := 0
+		if tlscert.AlertsOnExpiry(typ) {
+			want = 1
+		}
+		if got := countTLSExpiryAlerts(ctx, t, dbClient, id, "active"); got != want {
+			t.Errorf("%s: active tls_expiry alerts = %d, want %d", typ, got, want)
+		}
+	}
+}
+
 // A failing check result (e.g. HTTP 500) still carries certificate info; the
 // evaluator must use it — TLS expiry is orthogonal to availability.
 func TestEvaluateTLSExpiryUsesFailingResults(t *testing.T) {
@@ -223,8 +258,8 @@ func TestEvaluateTLSExpirySIPOverTLS(t *testing.T) {
 	`, monitorID).Scan(&lastError); err != nil {
 		t.Fatalf("read tls expiry alert: %v", err)
 	}
-	if lastError != "tls: expires in 6d (< 14d)" {
-		t.Errorf("last_error = %q, want %q", lastError, "tls: expires in 6d (< 14d)")
+	if !strings.HasPrefix(lastError, "tls: certificate expires on ") || !strings.HasSuffix(lastError, " (in 6d, < 14d)") {
+		t.Errorf("last_error = %q, want the leaf's date and \"(in 6d, < 14d)\"", lastError)
 	}
 
 	// A newer plain-SIP row without a certificate does not hide the latest

@@ -59,7 +59,7 @@ const kumaBackupFixture = `{
     },
     {
       "id": 6, "name": "Gateway ping", "type": "ping", "active": true,
-      "hostname": "10.0.0.1", "packetSize": 128, "interval": 30
+      "hostname": "10.0.0.1", "packetSize": 128, "ping_count": 5, "interval": 30
     },
     {
       "id": 7, "name": "Zone NS", "type": "dns", "active": true,
@@ -95,6 +95,11 @@ const kumaBackupFixture = `{
       "id": 13, "name": "Orders MySQL", "type": "mysql", "active": true,
       "databaseConnectionString": "mysql://app:pw@mysql.internal:3306/orders",
       "interval": 60
+    },
+    {
+      "id": 15, "name": "Billing SQL Server", "type": "sqlserver", "active": true,
+      "databaseConnectionString": "Server=mssql.internal,1434;Database=billing;User Id=monitor;Password=hunter2;Encrypt=true;TrustServerCertificate=Yes;Connection Timeout=30",
+      "databaseQuery": "SELECT 1", "interval": 60
     },
     {
       "id": 14, "name": "Legacy portal", "type": "http", "active": "1",
@@ -143,6 +148,22 @@ const kumaBackupFixture = `{
     },
     {
       "id": 56, "name": "Quantum probe", "type": "quantum-ping", "active": true, "interval": 60
+    },
+    {
+      "id": 60, "name": "Relay SMTPS", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "relay.example.com", "port": 465, "smtpSecurity": "secure"
+    },
+    {
+      "id": 61, "name": "Submission", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "smtp.example.com", "port": "587", "smtpSecurity": "starttls"
+    },
+    {
+      "id": 62, "name": "Inbound MX", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "mx.example.com", "smtpSecurity": null
+    },
+    {
+      "id": 63, "name": "Odd relay", "type": "smtp", "active": true, "interval": 300,
+      "hostname": "odd.example.com", "port": 25, "smtpSecurity": "ssl-maybe"
     }
   ]
 }`
@@ -230,6 +251,8 @@ func TestParseKumaExport_TypeMappingTable(t *testing.T) {
 				"method":                 "GET",
 				"body":                   "{\"probe\":true}",
 				"headers":                map[string]string{"X-Trace": "on"},
+				"basic_auth_username":    "svc",
+				"basic_auth_password":    "s3cret",
 				"expected_statuses":      []int{301},
 				"expected_status_ranges": []map[string]int{{"min": 200, "max": 299}},
 				"max_redirects":          10,
@@ -275,7 +298,7 @@ func TestParseKumaExport_TypeMappingTable(t *testing.T) {
 		{
 			name:   "Gateway ping",
 			want:   models.MonitorTypePing,
-			config: map[string]interface{}{"host": "10.0.0.1"},
+			config: map[string]interface{}{"host": "10.0.0.1", "count": 5},
 		},
 		{
 			name: "Zone NS",
@@ -327,6 +350,32 @@ func TestParseKumaExport_TypeMappingTable(t *testing.T) {
 			config: map[string]interface{}{
 				"host": "mysql.internal", "port": 3306,
 				"database": "orders", "username": "app",
+			},
+		},
+		{
+			name:   "Relay SMTPS",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "relay.example.com", "port": 465, "security": "tls"},
+		},
+		{
+			name:   "Submission",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "smtp.example.com", "port": 587, "security": "starttls"},
+		},
+		{
+			// Kuma dials 25 without a port, and its unset security is an
+			// opportunistic STARTTLS, which imports as cleartext.
+			name:   "Inbound MX",
+			want:   models.MonitorTypeSMTP,
+			config: map[string]interface{}{"host": "mx.example.com", "port": 25, "security": "none"},
+		},
+		{
+			name: "Billing SQL Server",
+			want: models.MonitorTypeMSSQL,
+			config: map[string]interface{}{
+				"host": "mssql.internal", "port": 1434, "database": "billing",
+				"username": "monitor", "tls_enabled": true, "tls_skip_verify": true,
+				"query": "SELECT 1",
 			},
 		},
 		{
@@ -410,6 +459,7 @@ func TestParseKumaExport_SkipsUnmappableTypes(t *testing.T) {
 		"Broker":         "management HTTP API",
 		"Game server":    "Steam server queries",
 		"Quantum probe":  `unrecognized Uptime Kuma monitor type "quantum-ping"`,
+		"Odd relay":      `unrecognized SMTP security "ssl-maybe"`,
 		"Containers":     "none of the group's monitors could be imported",
 	}
 
@@ -538,39 +588,45 @@ func hasWarning(warnings []string, fragment string) bool {
 func TestParseKumaExport_SecretsRedacted(t *testing.T) {
 	preview := parseKumaFixture(t)
 
-	// Nothing anywhere in the translated bundle may carry a credential from
-	// the source file.
+	// Database credentials and the Authorization header Kuma overrode with
+	// basic auth never reach the translated bundle.
 	encoded, err := json.Marshal(preview.Rows)
 	if err != nil {
 		t.Fatalf("marshal rows: %v", err)
 	}
-	for _, secret := range []string{"s3cret", "hunter2", "topsecret", "abc123", "Bearer"} {
+	for _, secret := range []string{"hunter2", "topsecret", "abc123", "Bearer"} {
 		if strings.Contains(string(encoded), secret) {
 			t.Fatalf("credential %q leaked into the imported rows", secret)
 		}
 	}
 
+	// Basic auth is carried into the http monitor's own fields, where the
+	// password is a registered secret encrypted on create.
 	api := kumaRowByName(t, preview, "API")
-	headers, ok := kumaConfig(t, api)["headers"].(map[string]string)
+	config := kumaConfig(t, api)
+	if config["basic_auth_username"] != "svc" || config["basic_auth_password"] != "s3cret" {
+		t.Fatalf("basic auth = %v / %v, want svc / s3cret", config["basic_auth_username"], config["basic_auth_password"])
+	}
+	headers, ok := config["headers"].(map[string]string)
 	if !ok {
-		t.Fatalf("API headers = %T, want a map", kumaConfig(t, api)["headers"])
+		t.Fatalf("API headers = %T, want a map", config["headers"])
 	}
-	if _, present := headers["Authorization"]; present {
-		t.Fatal("the Authorization header was imported; HTTP headers are stored in plaintext")
+	if headers["X-Trace"] != "on" || len(headers) != 1 {
+		t.Fatalf("plain headers = %v, want only X-Trace", headers)
 	}
-	if headers["X-Trace"] != "on" {
-		t.Fatalf("harmless headers should survive, got %v", headers)
+	if _, present := config["secret_headers"]; present {
+		t.Fatalf("Kuma overrides Authorization with basic auth, so it must not be imported: %v", config["secret_headers"])
 	}
-	if !hasWarning(api.Warnings, "credential-bearing request headers") {
-		t.Fatalf("dropped header is not reported: %v", api.Warnings)
+	if !hasWarning(api.Warnings, "Authorization header was dropped") {
+		t.Fatalf("the overridden Authorization header is not reported: %v", api.Warnings)
 	}
-	if !hasWarning(api.Warnings, "HTTP authentication was not imported") {
-		t.Fatalf("dropped basic auth is not reported: %v", api.Warnings)
+	if hasWarning(api.Warnings, "HTTP authentication was not imported") {
+		t.Fatalf("basic auth is imported now, yet reported as dropped: %v", api.Warnings)
 	}
 
 	// Database monitors lose their password, so they must land disabled rather
 	// than immediately failing and paging someone.
-	for _, name := range []string{"Main PG", "Session cache", "Profile store", "Orders MySQL"} {
+	for _, name := range []string{"Main PG", "Session cache", "Profile store", "Orders MySQL", "Billing SQL Server"} {
 		row := kumaRowByName(t, preview, name)
 		if row.Fields["enabled"] != false {
 			t.Fatalf("%s should be imported disabled, enabled = %v", name, row.Fields["enabled"])
@@ -766,5 +822,203 @@ func TestExecuteImport_KumaBundleCreatesMonitors(t *testing.T) {
 
 	if enabled := byName["Main PG"].Enabled; enabled == nil || *enabled {
 		t.Fatalf("Main PG should have been created disabled, Enabled = %v", enabled)
+	}
+}
+
+func TestKumaHTTPConfig_CredentialHeadersAndAuthMethods(t *testing.T) {
+	base := kumaMonitor{URL: "https://api.example.com", Method: "GET",
+		Headers: `{"X-Api-Key":"k1","Authorization":"Bearer t","Accept":"*/*"}`}
+
+	t.Run("credential headers become secret headers", func(t *testing.T) {
+		config, warnings, skip := kumaHTTPConfig(base, "http")
+		if skip != "" {
+			t.Fatalf("skipped: %s", skip)
+		}
+		secret, _ := config["secret_headers"].(map[string]string)
+		if secret["X-Api-Key"] != "k1" || secret["Authorization"] != "Bearer t" {
+			t.Fatalf("secret_headers = %v", config["secret_headers"])
+		}
+		if plain, _ := config["headers"].(map[string]string); len(plain) != 1 || plain["Accept"] != "*/*" {
+			t.Fatalf("headers = %v", config["headers"])
+		}
+		if hasWarning(warnings, "not imported") {
+			t.Fatalf("nothing was dropped, warnings = %v", warnings)
+		}
+	})
+
+	t.Run("explicit basic method", func(t *testing.T) {
+		monitor := base
+		monitor.AuthMethod, monitor.BasicAuthUser, monitor.BasicAuthPass = "basic", "u", "p"
+		config, _, _ := kumaHTTPConfig(monitor, "http")
+		if config["basic_auth_username"] != "u" || config["basic_auth_password"] != "p" {
+			t.Fatalf("basic auth = %v", config)
+		}
+		if secret, _ := config["secret_headers"].(map[string]string); secret["Authorization"] != "" || secret["X-Api-Key"] != "k1" {
+			t.Fatalf("secret_headers = %v, want X-Api-Key only", secret)
+		}
+		raw, _ := json.Marshal(config)
+		if err := validation.DefaultRegistry.Validate(models.MonitorTypeHTTP, raw); err != nil {
+			t.Fatalf("translated config does not validate: %v", err)
+		}
+	})
+
+	t.Run("ntlm reuses the columns but is not basic auth", func(t *testing.T) {
+		monitor := base
+		monitor.AuthMethod, monitor.BasicAuthUser, monitor.BasicAuthPass = "ntlm", "DOMAIN\\u", "p"
+		config, warnings, _ := kumaHTTPConfig(monitor, "http")
+		if _, present := config["basic_auth_username"]; present {
+			t.Fatalf("ntlm credentials were imported as basic auth: %v", config)
+		}
+		if !hasWarning(warnings, "ntlm authentication") {
+			t.Fatalf("dropped ntlm is not reported: %v", warnings)
+		}
+	})
+
+	t.Run("username with a colon", func(t *testing.T) {
+		monitor := base
+		monitor.BasicAuthUser, monitor.BasicAuthPass = "a:b", "p"
+		config, warnings, _ := kumaHTTPConfig(monitor, "http")
+		if _, present := config["basic_auth_username"]; present || !hasWarning(warnings, "contains ':'") {
+			t.Fatalf("config = %v, warnings = %v", config, warnings)
+		}
+	})
+}
+
+// TestParseKumaExport_BasicAuthWithoutPasswordImportsDisabled:
+// scripts/kuma-export redacts basic_auth_pass and keeps the username. Such a
+// monitor would send "user:" on every check and alert, so it is created
+// disabled with a note to re-enter the password, as database monitors are.
+func TestParseKumaExport_BasicAuthWithoutPasswordImportsDisabled(t *testing.T) {
+	backup := `{"version":"2.0.0","monitorList":[
+		{"id":1,"name":"Redacted","type":"http","active":true,"url":"https://api.example.com/health","method":"get","interval":60,"maxredirects":10,"basic_auth_user":"svc"},
+		{"id":2,"name":"Full","type":"http","active":true,"url":"https://api.example.com/health","method":"get","interval":60,"maxredirects":10,"basic_auth_user":"svc","basic_auth_pass":"pw"}
+	]}`
+	preview, err := (&Service{}).ParseFile([]byte(backup), "kuma-export.json")
+	if err != nil {
+		t.Fatalf("ParseFile() error = %v", err)
+	}
+
+	redacted := kumaRowByName(t, preview, "Redacted")
+	config := kumaConfig(t, redacted)
+	if config["basic_auth_username"] != "svc" {
+		t.Fatalf("username = %v, want it kept", config["basic_auth_username"])
+	}
+	if _, present := config["basic_auth_password"]; present {
+		t.Fatalf("an empty password must not be imported: %v", config)
+	}
+	if redacted.Fields["enabled"] != false {
+		t.Fatalf("enabled = %v, want the monitor created disabled", redacted.Fields["enabled"])
+	}
+	if !hasWarning(redacted.Warnings, "re-enter the basic auth password") {
+		t.Fatalf("missing password is not reported: %v", redacted.Warnings)
+	}
+	if !hasWarning(preview.Warnings, "1 monitor(s) were imported disabled") {
+		t.Fatalf("summary does not count it: %v", preview.Warnings)
+	}
+
+	full := kumaRowByName(t, preview, "Full")
+	if full.Fields["enabled"] != true || hasWarning(full.Warnings, "re-enter the basic auth password") {
+		t.Fatalf("a monitor with its password must import enabled: %v %v", full.Fields["enabled"], full.Warnings)
+	}
+}
+
+// Kuma 2's ping_count: its default of 1 leaves Probara's default, a raised
+// count is kept up to Probara's maximum.
+func TestKumaPingCount(t *testing.T) {
+	for _, tc := range []struct {
+		count     int
+		wantCount interface{}
+		warns     bool
+	}{{0, nil, false}, {1, nil, false}, {4, 4, false}, {50, 10, true}} {
+		config, warnings, reason := kumaPingConfig(kumaMonitor{Hostname: "10.0.0.1", PingCount: kumaInt(tc.count)})
+		if reason != "" || config["count"] != tc.wantCount || (len(warnings) > 0) != tc.warns {
+			t.Errorf("ping_count %d: config %v warnings %v reason %q", tc.count, config, warnings, reason)
+		}
+	}
+}
+
+func TestKumaSMTPConfig_OpportunisticSTARTTLSWarns(t *testing.T) {
+	preview := parseKumaFixture(t)
+	row := kumaRowByName(t, preview, "Inbound MX")
+	if !hasWarning(row.Warnings, "set starttls if the server supports it") {
+		t.Fatalf("opportunistic STARTTLS is not reported: %v", row.Warnings)
+	}
+	for _, name := range []string{"Relay SMTPS", "Submission"} {
+		if hasWarning(kumaRowByName(t, preview, name).Warnings, "starttls") {
+			t.Fatalf("%s needs no security warning", name)
+		}
+	}
+	if _, _, reason := kumaSMTPConfig(kumaMonitor{Type: "smtp", Port: 25}); reason != "monitor has no hostname" {
+		t.Fatalf("hostless smtp: reason = %q", reason)
+	}
+}
+
+func TestKumaMSSQLConfig(t *testing.T) {
+	cases := []struct {
+		name   string
+		conn   string
+		query  string
+		want   map[string]interface{}
+		reason string
+	}{
+		{
+			name: "ADO string with defaults",
+			conn: "server=10.0.0.7;user id=probe;password=pw",
+			want: map[string]interface{}{"host": "10.0.0.7", "port": 1433, "username": "probe"},
+		},
+		{
+			name: "ADO synonyms, tcp prefix, quoted values, verified TLS",
+			conn: `Data Source=tcp:sql.example.com,14330;Initial Catalog="orders";UID=probe;PWD=pw;Encrypt=yes;TrustServerCertificate=no`,
+			want: map[string]interface{}{"host": "sql.example.com", "port": 14330, "database": "orders", "username": "probe", "tls_enabled": true},
+		},
+		{
+			name: "trust without encryption is the driver default and adds nothing",
+			conn: "Server=sql.example.com;User Id=probe;Encrypt=false;TrustServerCertificate=true",
+			want: map[string]interface{}{"host": "sql.example.com", "port": 1433, "username": "probe"},
+		},
+		{
+			name:  "sqlserver URI",
+			conn:  "sqlserver://probe:pw@sql.example.com:1500?database=app&encrypt=true",
+			query: "SELECT 1",
+			want:  map[string]interface{}{"host": "sql.example.com", "port": 1500, "database": "app", "username": "probe", "tls_enabled": true, "query": "SELECT 1"},
+		},
+		{name: "named instance", conn: `Server=sql.example.com\SQLEXPRESS;User Id=probe`, reason: "named SQL Server instances"},
+		{name: "named instance URI", conn: "sqlserver://probe@sql.example.com/SQLEXPRESS", reason: "named SQL Server instances"},
+		{name: "no username", conn: "Server=sql.example.com;Integrated Security=true", reason: "require a username"},
+		{name: "Kuma's unfilled template", conn: "Server=<hostname>,<port>;Database=<your database>;User Id=<your user id>;Password=<your password>", reason: "no valid server host"},
+		{name: "bad port", conn: "Server=sql.example.com,99999;User Id=probe", reason: "invalid port"},
+		{name: "no server", conn: "User Id=probe;Password=topsecret", reason: "could not be parsed"},
+		{name: "empty", conn: "", reason: "no database connection string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			config, warnings, reason, disable := kumaMSSQLConfig(kumaMonitor{DatabaseConnectionString: tc.conn, DatabaseQuery: tc.query})
+			if tc.reason != "" {
+				if !strings.Contains(reason, tc.reason) {
+					t.Fatalf("reason = %q, want %q", reason, tc.reason)
+				}
+				if strings.Contains(reason, "pw") || strings.Contains(reason, "topsecret") {
+					t.Fatalf("reason %q echoes the password", reason)
+				}
+				return
+			}
+			if reason != "" {
+				t.Fatalf("skipped: %s", reason)
+			}
+			if !disable || !hasWarning(warnings, "password was not imported") {
+				t.Fatalf("disable = %v, warnings = %v; the password is dropped, so the monitor must land disabled", disable, warnings)
+			}
+			if _, present := config["password"]; present {
+				t.Fatalf("password imported: %v", config)
+			}
+			got, _ := json.Marshal(config)
+			want, _ := json.Marshal(tc.want)
+			if string(got) != string(want) {
+				t.Fatalf("config = %s, want %s", got, want)
+			}
+			if err := validation.DefaultRegistry.Validate(models.MonitorTypeMSSQL, got); err != nil {
+				t.Fatalf("registry rejects %s: %v", got, err)
+			}
+		})
 	}
 }

@@ -7,10 +7,15 @@ contains -- plus its metadata and manifest.json. Tokenizer and encoder come
 from the verified pinned base (training/base-lock.json).
 
 compose() rebuilds the full laya checkpoint deterministically: load the base,
-overlay the head, save through laya's save_checkpoint (fp16), then copy the
+overlay the head, save through laya's save_checkpoint (fp16), normalize the
+tokenizer config to the form laya's own load leaves it in, then copy the
 committed metadata over it. The manifest's `composed` map records the sha256
 of every generated file; compose refuses any result that differs, so the
 image, the CPU validator and the runtime all see the exact evaluated weights.
+A historical record (probara_ai.contract.historical) was composed by the
+transformers of its day, whose config serialization later releases change;
+for it compose requires only WEIGHTS to reproduce, and verify_artifact
+refuses to serve it anyway.
 
 Manifest fields: version, catalogue, state_format (the evidence rendering the
 head was trained on; absent in older manifests, meaning 1), release_approved
@@ -39,6 +44,12 @@ MANIFEST = "manifest.json"
 CONFIG = "rl_agent_config.json"
 VERSION_PATTERN = re.compile(r"^probara-laya-[a-z0-9][a-z0-9.-]{0,62}$")
 IMMUTABLE = ("version", "catalogue", "state_format", "base", "upstream_commit", "head_sha256")
+# Generated files whose bytes depend only on the committed head, the pinned
+# base and the safetensors/tokenizers formats. The encoder and tokenizer
+# configs next to them are written by transformers, whose serialization
+# changes between releases (5.x drops special_tokens_map.json and rewrites
+# both configs), so they are bound only for artifacts of the current format.
+WEIGHTS = ("model.safetensors", "tokenizer/tokenizer.json")
 
 
 def sha256(path):
@@ -196,11 +207,45 @@ def _generated(output, manifest):
     return tree_hashes(output, exclude={MANIFEST, *manifest["files"]})
 
 
+def differing_composition(generated, manifest):
+    """Generated files that do not reproduce the manifest's `composed` checksums.
+
+    For an artifact of the current format every generated file must match,
+    and no file may be missing or extra. For a historical record only WEIGHTS
+    are compared, and each must be recorded.
+    """
+    from probara_ai.contract import historical
+    recorded = manifest.get("composed") or {}
+    names = set(WEIGHTS) if historical(manifest) else set(generated) | set(recorded)
+    return sorted(name for name in names if name not in recorded or generated.get(name) != recorded[name])
+
+
+def normalize_tokenizer_config(output):
+    """Make output/tokenizer/tokenizer_config.json load-stable and independent of the environment.
+
+    transformers 5 saves tokenizer_class "TokenizersBackend", which laya's
+    load_checkpoint rewrites in place on every load (_fix_tokenizer_config),
+    so a composed directory would change under its checksums the first time
+    it is loaded; apply laya's own rewrite here. It also saves the loading
+    call's local_files_only (true under HF_HUB_OFFLINE), which would make the
+    bytes depend on the environment; drop it, as every load passes its own.
+    Both are no-ops on a transformers 4 save.
+    """
+    from laya.agent import _fix_tokenizer_config
+    _fix_tokenizer_config(str(output))
+    path = Path(output) / "tokenizer" / "tokenizer_config.json"
+    config = json.loads(path.read_text())
+    if "local_files_only" in config:
+        del config["local_files_only"]
+        path.write_text(json.dumps(config, indent=2))
+
+
 def compose(artifact, base, output, verify=True, lock=LOCK):
     """Compose artifact + base into output; returns generated file checksums.
 
     verify=True (always, except when first recording a new candidate) requires
-    the manifest's `composed` checksums to match. An existing output is reused
+    the manifest's `composed` checksums to match (only WEIGHTS for a
+    historical record; differing_composition). An existing output is reused
     only when its generated files verify; its metadata is then refreshed.
     """
     artifact, base, output = Path(artifact), Path(base), Path(output)
@@ -212,10 +257,11 @@ def compose(artifact, base, output, verify=True, lock=LOCK):
     if output.exists():
         if not verify:
             raise ValueError("Recording a candidate requires a fresh compose directory")
-        if _generated(output, manifest) != recorded:
+        existing = _generated(output, manifest)
+        if differing_composition(existing, manifest):
             raise ValueError(f"Stale compose directory {output}; delete it and compose again")
         _copy_metadata(artifact, manifest, output)
-        return recorded
+        return existing
     verify_base(base, lock)
     from safetensors.torch import load_file
     from laya.train import load_checkpoint, save_checkpoint
@@ -232,12 +278,13 @@ def compose(artifact, base, output, verify=True, lock=LOCK):
     shutil.rmtree(partial, ignore_errors=True)
     partial.parent.mkdir(parents=True, exist_ok=True)
     save_checkpoint(model, tokenizer, json.loads((artifact / CONFIG).read_text()), str(partial))
+    normalize_tokenizer_config(partial)
     _copy_metadata(artifact, manifest, partial)
     generated = _generated(partial, manifest)
     if "model.safetensors" not in generated:
         raise ValueError("Composition produced no model weights")
-    if verify and generated != recorded:
-        differing = sorted(set(generated) ^ set(recorded) | {k for k in generated if generated[k] != recorded.get(k)})
+    differing = differing_composition(generated, manifest) if verify else []
+    if differing:
         shutil.rmtree(partial)
         raise ValueError("Composed checkpoint differs from the manifest: " + ", ".join(differing))
     os.replace(partial, output)
@@ -276,7 +323,9 @@ if __name__ == "__main__":
             raise SystemExit("Artifact directory name must equal the manifest version")
         if not manifest.get("composed"):
             raise SystemExit("Manifest has no composed checksums; run `record` with the pinned base")
+        from probara_ai.contract import historical
         print(json.dumps({"version": manifest["version"], "state_format": manifest.get("state_format", 1),
+                          "catalogue": manifest.get("catalogue"), "historical": historical(manifest),
                           "release_approved": manifest.get("release_approved") is True}))
         raise SystemExit(0)
     if args.base is None or args.output is None:

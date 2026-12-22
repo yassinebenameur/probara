@@ -5,6 +5,7 @@ import {
   Monitor,
   MonitorType,
   MongoDBMonitorConfig,
+  MSSQLMonitorConfig,
   MySQLMonitorConfig,
   PostgresMonitorConfig,
   RabbitMQMonitorConfig,
@@ -13,21 +14,22 @@ import {
 import { buildScheduledMonitorRequest, initialScheduledFormFields } from './common';
 
 // DatabaseForm's per-type metadata, state and request (redis, postgres,
-// mongodb, rabbitmq, mysql). password, connection_string and
+// mongodb, rabbitmq, mysql, mssql). password, connection_string and
 // tls_client_key_pem are monitor secrets: the API returns them as "***" and
 // merges a submit per field — absent or "***" keeps the stored value, ""
 // clears it — so every deliberate drop must submit "".
 
-export type DatabaseMonitorType = 'redis' | 'postgres' | 'mongodb' | 'rabbitmq' | 'mysql';
+export type DatabaseMonitorType = 'redis' | 'postgres' | 'mongodb' | 'rabbitmq' | 'mysql' | 'mssql';
 
 export type DatabaseConfig = RedisMonitorConfig &
   PostgresMonitorConfig &
   MongoDBMonitorConfig &
   RabbitMQMonitorConfig &
-  MySQLMonitorConfig;
+  MySQLMonitorConfig &
+  MSSQLMonitorConfig;
 
 // Types whose checker supports the optional assertion query + value assertion.
-export const QUERY_CAPABLE_TYPES: DatabaseMonitorType[] = ['postgres', 'mysql'];
+export const QUERY_CAPABLE_TYPES: DatabaseMonitorType[] = ['postgres', 'mysql', 'mssql'];
 
 export type ConnectionMode = 'fields' | 'connection_string';
 
@@ -44,6 +46,8 @@ export const DB_TYPE_META: Record<
     // Accepts the driver's native non-URI DSN (mysql: user:pw@tcp(host)/db).
     csAllowsNativeDSN?: boolean;
     supportsTLSToggle: boolean;
+    // Accepts a client certificate (mutual TLS); SQL Server logins never use one.
+    supportsClientCert: boolean;
     usernameRequired: boolean;
     checkVerb: string;
   }
@@ -57,6 +61,7 @@ export const DB_TYPE_META: Record<
     csSchemes: ['redis://', 'rediss://'],
     csAllowsKeyValueDSN: false,
     supportsTLSToggle: true,
+    supportsClientCert: true,
     usernameRequired: false,
     checkVerb: 'connect + PING',
   },
@@ -69,6 +74,7 @@ export const DB_TYPE_META: Record<
     csSchemes: ['postgres://', 'postgresql://'],
     csAllowsKeyValueDSN: true,
     supportsTLSToggle: false,
+    supportsClientCert: true,
     usernameRequired: true,
     checkVerb: 'connect + ping',
   },
@@ -81,6 +87,7 @@ export const DB_TYPE_META: Record<
     csSchemes: ['mongodb://', 'mongodb+srv://'],
     csAllowsKeyValueDSN: false,
     supportsTLSToggle: true,
+    supportsClientCert: true,
     usernameRequired: false,
     checkVerb: 'connect + ping',
   },
@@ -93,6 +100,7 @@ export const DB_TYPE_META: Record<
     csSchemes: ['amqp://', 'amqps://'],
     csAllowsKeyValueDSN: false,
     supportsTLSToggle: true,
+    supportsClientCert: true,
     usernameRequired: true,
     checkVerb: 'AMQP handshake',
   },
@@ -106,6 +114,20 @@ export const DB_TYPE_META: Record<
     csAllowsKeyValueDSN: false,
     csAllowsNativeDSN: true,
     supportsTLSToggle: true,
+    supportsClientCert: true,
+    usernameRequired: true,
+    checkVerb: 'connect + ping',
+  },
+  mssql: {
+    label: 'SQL Server',
+    defaultPort: 1433,
+    hostPlaceholder: 'sql.internal',
+    csPlaceholder: 'sqlserver://user:password@sql.internal:1433?database=mydb&encrypt=true',
+    csHint: 'sqlserver:// URI, or an ADO string like server=sql.internal,1433;user id=…;password=…;encrypt=true. Named instances (host\\instance) need one.',
+    csSchemes: ['sqlserver://'],
+    csAllowsKeyValueDSN: true,
+    supportsTLSToggle: true,
+    supportsClientCert: false,
     usernameRequired: true,
     checkVerb: 'connect + ping',
   },
@@ -261,7 +283,7 @@ export function buildDatabaseConfig(
       if (form.replica_set.trim()) config.replica_set = form.replica_set.trim();
     }
     if (type === 'rabbitmq' && form.vhost.trim()) config.vhost = form.vhost.trim();
-    if (type === 'mysql' && form.database.trim()) config.database = form.database.trim();
+    if ((type === 'mysql' || type === 'mssql') && form.database.trim()) config.database = form.database.trim();
     if (meta.supportsTLSToggle && form.tls_enabled) {
       config.tls_enabled = true;
       if (form.tls_skip_verify) config.tls_skip_verify = true;
@@ -270,7 +292,9 @@ export function buildDatabaseConfig(
 
   if (tlsMaterialRelevant) {
     if (form.tls_ca_pem.trim()) config.tls_ca_pem = form.tls_ca_pem.trim();
-    if (form.tls_client_cert_pem.trim()) {
+    // A type without client certificates (mssql: the API refuses a pair)
+    // never sends one, and never has a stored key to keep or clear.
+    if (meta.supportsClientCert && form.tls_client_cert_pem.trim()) {
       config.tls_client_cert_pem = form.tls_client_cert_pem.trim();
       // Blank + previously stored = keep the stored key (write-only).
       config.tls_client_key_pem = form.tls_client_key_pem.trim() || MASKED_SECRET;

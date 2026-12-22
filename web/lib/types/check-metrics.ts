@@ -10,6 +10,8 @@ export interface DBMetrics {
   connected_clients?: number;
   used_memory_bytes?: number;
   latency_warn_ms?: number;
+  /** The server's certificate when the connection used TLS. */
+  tls?: TLSCertInfo;
 }
 
 export interface MongoDBReplicationMember {
@@ -56,7 +58,30 @@ export interface MongoDBMetrics extends DBMetrics {
 
 export type DBMetricsEnvelope = Partial<Record<"redis" | "postgres" | "rabbitmq" | "mysql", DBMetrics>> & {
   mongodb?: MongoDBMetrics;
+  mssql?: MSSQLMetrics;
 };
+
+// SQL Server adds the certificate of an encrypted connection (shared/tlscert,
+// mssql.tls), recorded only when the monitor asks for encryption.
+export interface MSSQLMetrics extends DBMetrics {
+  tls?: TLSCertInfo;
+}
+
+// metrics_data.ssh (worker ssh_checker.go). authenticated, auth_method and
+// auth_ms are present only when the check logged in.
+export interface SSHMetricsEnvelope {
+  ssh?: SSHMetrics;
+}
+
+export interface SSHMetrics {
+  server_version?: string;
+  host_key_type?: string;
+  host_key_sha256?: string;
+  authenticated?: boolean;
+  auth_method?: 'password' | 'publickey';
+  kex_ms?: number;
+  auth_ms?: number;
+}
 
 // Push Metrics - auto-detected from incoming push data
 export type PushMetrics = Record<string, string | number | boolean>;
@@ -73,6 +98,20 @@ export interface HTTPMetrics {
   tls?: TLSCertInfo;
   assertions_failed?: string[];
   display_values?: HTTPDisplayValue[];
+  /** The redacted response of a failed check (worker http_failure_capture.go). */
+  failure_response?: HTTPFailureResponse;
+  /** Set by list reads in place of failure_response (fetch the result alone for it). */
+  failure_response_omitted?: boolean;
+}
+
+export interface HTTPFailureResponse {
+  status_line: string;
+  headers?: Record<string, string>;
+  headers_truncated?: boolean;
+  body_excerpt?: string;
+  body_truncated?: boolean;
+  /** Stands in for a body not stored as text (binary content). */
+  body_note?: string;
 }
 
 export interface HTTPDisplayValue {
@@ -92,6 +131,33 @@ export interface GRPCMetrics {
   service?: string;
   use_tls?: boolean;
   serving_status?: string;
+  tls?: TLSCertInfo;
+}
+
+// metrics_data.smtp / .imap / .pop3 of a mail server check
+// (worker/internal/worker/mail_common.go mailMetrics).
+export interface MailMetrics {
+  host?: string;
+  port?: number;
+  security?: string;
+  banner?: string;
+  capabilities?: string[];
+  tls_version?: string;
+  tls?: TLSCertInfo;
+  /** Set only when a login was attempted. */
+  authenticated?: boolean;
+  preauth?: boolean;
+  connect_ms?: number;
+  greeting_ms?: number;
+  tls_ms?: number;
+  auth_ms?: number;
+  assertions_failed?: string[];
+}
+
+export interface MailMetricsEnvelope {
+  smtp?: MailMetrics;
+  imap?: MailMetrics;
+  pop3?: MailMetrics;
 }
 
 export interface TCPMetricsEnvelope {
@@ -103,6 +169,59 @@ export interface TCPMetrics {
   port?: number;
   use_tls?: boolean;
   tls_version?: string;
+  tls?: TLSCertInfo;
+  assertions_failed?: string[];
+}
+
+// UDP reply (worker udp_checker.go udpMetrics) under metrics_data.udp.
+export interface UDPMetricsEnvelope {
+  udp?: UDPMetrics;
+}
+
+export interface UDPMetrics {
+  response_bytes: number;
+  /** The reply's first 256 bytes, escaped as `send` is written; "…" marks a cut. */
+  response_excerpt?: string;
+  /** The reply was longer than read_limit_bytes; only its start was matched. */
+  truncated?: boolean;
+  matched: boolean;
+}
+
+// NTP reply (worker ntp_checker.go ntpMetrics) under metrics_data.ntp.
+export interface NTPMetricsEnvelope {
+  ntp?: NTPMetrics;
+}
+
+export interface NTPMetrics {
+  /**
+   * Server clock minus the worker's, in ms (negative: behind). Absent when
+   * the reply was refused before its timestamps were read (kiss-of-death,
+   * unsynchronised).
+   */
+  offset_ms?: number;
+  /** Round trip minus the server's processing time; absent with offset_ms. */
+  delay_ms?: number;
+  stratum: number;
+  reference_id: string;
+  leap: number;
+  version: number;
+}
+
+// Ping metrics (worker ping_checker.go pingMetrics) under metrics_data.ping.
+export interface PingMetricsEnvelope {
+  ping?: PingMetrics;
+}
+
+export interface PingMetrics {
+  ip?: string;
+  sent: number;
+  received: number;
+  loss_pct: number;
+  /** The gap actually used between echoes (shortened under a short timeout). */
+  interval_ms?: number;
+  rtt_min_ms?: number;
+  rtt_avg_ms?: number;
+  rtt_max_ms?: number;
 }
 
 export interface WebSocketMetricsEnvelope {
@@ -113,6 +232,8 @@ export interface WebSocketMetrics {
   subprotocol?: string;
   tls_version?: string;
   latency_warn_ms?: number;
+  /** wss:// only. */
+  tls?: TLSCertInfo;
 }
 
 // SIP metrics (worker sip_metrics.go). Written on success, failure and error
@@ -348,8 +469,8 @@ export interface HTTPTimingInfo {
   total_ms?: number;
 }
 
-// A check's certificate snapshot (Go shared/tlscert Info): http.tls for
-// HTTPS checks, sip.tls for SIP over TLS.
+// A check's certificate snapshot (Go shared/tlscert Info) at
+// metrics_data.<type>.tls, recorded by every type in tlscert.MetricsPaths.
 export interface TLSCertInfo {
   version?: string;
   cipher_suite?: string;
@@ -364,6 +485,13 @@ export interface TLSCertInfo {
   ip_addresses?: string[];
   verified_chains?: number;
   peer_certificates?: number;
+  /** Earliest expiry across the leaf and the intermediates it presented. */
+  chain_not_after?: string;
+  chain_min_days?: number;
+  /** Subject of the certificate chain_not_after belongs to. */
+  chain_expiring_subject?: string;
+  /** Hex SHA-256 of the leaf (DER); absent from workers that predate it. */
+  fingerprint_sha256?: string;
 }
 
 export interface SyntheticAPIMetricsEnvelope {

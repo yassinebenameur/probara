@@ -30,6 +30,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 for _path in (ROOT, ROOT / "training"):
@@ -37,8 +38,9 @@ for _path in (ROOT, ROOT / "training"):
         sys.path.insert(0, str(_path))
 os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_TF="0", CUDA_VISIBLE_DEVICES="")
 
-from compose_artifact import (CONFIG, HEAD, MANIFEST, check_version, prepare_output, record_composed,  # noqa: E402
-                              sha256, tree_hashes, verify_committed, load_manifest, write_manifest)
+from compose_artifact import (CONFIG, HEAD, MANIFEST, check_version, normalize_tokenizer_config,  # noqa: E402
+                              prepare_output, record_composed, sha256, tree_hashes, verify_committed,
+                              load_manifest, write_manifest)
 from upstream import LOCK, verify_base  # noqa: E402
 
 WEIGHTS = "model.safetensors"
@@ -152,6 +154,14 @@ def _split_weights(candidate, base):
 def _same_generated(candidate_file, composed_file):
     if sha256(candidate_file) == sha256(composed_file):
         return True
+    if candidate_file.name == "tokenizer_config.json":
+        # The candidate holds the config as transformers saved it; composition
+        # records it normalized (compose_artifact.normalize_tokenizer_config).
+        with tempfile.TemporaryDirectory() as scratch:
+            (Path(scratch) / "tokenizer").mkdir()
+            shutil.copyfile(candidate_file, Path(scratch) / "tokenizer" / candidate_file.name)
+            normalize_tokenizer_config(scratch)
+            return sha256(Path(scratch) / "tokenizer" / candidate_file.name) == sha256(composed_file)
     try:
         left, right = json.loads(candidate_file.read_text()), json.loads(composed_file.read_text())
     except (UnicodeDecodeError, json.JSONDecodeError):

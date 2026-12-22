@@ -64,14 +64,14 @@ def start(args):
     state={'owner':suffix,'postgres':'probara-ai-pg-'+suffix,'nats':'probara-ai-nats-'+suffix,'pids':[], 'tenant':TENANT}
     STATE.write_text(json.dumps(state))
     try:
-        for key,image,extra in (('postgres','postgres:16-alpine',['-e','POSTGRES_USER=probara','-e','POSTGRES_PASSWORD=acceptance-only','-e','POSTGRES_DB=probara','-p','127.0.0.1::5432']),('nats','nats:2.10-alpine',['-p','127.0.0.1::4222'])):
+        for key,image,extra in (('postgres','postgres:16-alpine',['-e','POSTGRES_USER=probara','-e','POSTGRES_PASSWORD=acceptance-only','-e','POSTGRES_DB=probara','-p','127.0.0.1::5432']),('nats','nats:2.14-alpine',['-p','127.0.0.1::4222'])):
             command(['docker','run','-d','--name',state[key],'--label','probara.ai-acceptance='+suffix,*extra,image,*(['-js'] if key=='nats' else ['-c','synchronous_commit=off','-c','full_page_writes=off'])])
         pg_port=command(['docker','port',state['postgres'],'5432/tcp']).rsplit(':',1)[1]
         nats_port=command(['docker','port',state['nats'],'4222/tcp']).rsplit(':',1)[1]
         wait(lambda:command(['docker','exec',state['postgres'],'pg_isready','-U','probara']))
         env=dict(os.environ,POSTGRES_URL=f'postgres://probara:acceptance-only@127.0.0.1:{pg_port}/probara?sslmode=disable',
                  NATS_URL=f'nats://127.0.0.1:{nats_port}',LOCAL_AI_URL=args.model_url,LOCAL_AI_TOKEN=args.token,
-                 LOCAL_AI_DISABLED='false',ADMIN_JWT_SECRET='isolated-acceptance-jwt-key',ADMIN_BCRYPT_COST='4',LOG_LEVEL='warn',GOTOOLCHAIN='go1.26.7')
+                 LOCAL_AI_DISABLED='false',ADMIN_JWT_SECRET='isolated-acceptance-jwt-key',ADMIN_BCRYPT_COST='4',LOG_LEVEL='warn',GOTOOLCHAIN='go1.26.12')
         state['api_port']=port();state['api_url']=f"http://127.0.0.1:{state['api_port']}";state['ui_port']=port()
         for service in ('api','worker'):
             binary=f'/tmp/probara-ai-acceptance-{suffix}-{service}'

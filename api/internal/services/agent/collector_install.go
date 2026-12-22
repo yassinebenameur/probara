@@ -21,7 +21,7 @@ import (
 // CollectorVersion is the probara-collector build served from
 // /static/collector/. Bump together with collector/manifest.yaml and
 // scripts/build-collector.sh (pinned OCB version).
-const CollectorVersion = "0.159.0"
+const CollectorVersion = "0.167.0"
 
 // buildFilesystemScraper renders the filesystem scraper block. Pseudo/virtual
 // filesystems are excluded on every platform: devfs and friends always read
@@ -143,13 +143,16 @@ processors:
             aggregated_values: [user, system, wait, interrupt, nice, softirq, steal]
             new_value: used
             aggregation_type: sum
-  batch:
 
 exporters:
   otlp_http:
     # The exporter appends /v1/metrics — this lands on POST /api/v1/otlp/v1/metrics.
     endpoint: %s/api/v1/otlp
     compression: gzip
+    # Batches in the exporter (200ms / 8192 points by default); the batch
+    # processor is deprecated.
+    sending_queue:
+      batch: {}
     headers:
       Authorization: "Bearer ${env:PROBARA_API_KEY}"
       X-Probara-Agent-Id: "${env:PROBARA_AGENT_ID}"
@@ -161,7 +164,7 @@ service:
   pipelines:
     metrics:
       receivers: [host_metrics]
-      processors: [memory_limiter, resource_detection, resource, metrics_transform, batch]
+      processors: [memory_limiter, resource_detection, resource, metrics_transform]
       exporters: [otlp_http]
 `, intervalSeconds, strings.Join(scrapers, "\n"), backendURL)
 }

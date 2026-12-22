@@ -93,9 +93,18 @@ test('a clone of any type carries no masked secret', () => {
     ['mongodb', { host: 'm', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
     ['rabbitmq', { host: 'q', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
     ['mysql', { host: 's', password: '***', connection_string: '***', tls_client_key_pem: '***' }],
+    ['mssql', { host: 's', password: '***', connection_string: '***' }],
+    ['ssh', { host: 'b', username: 'u', password: '***', private_key: '***', private_key_passphrase: '***' }],
     ['sip', { host: 'sbc', port: 5060, transport: 'udp', password: '***' }],
+    ['smtp', { host: 'mx', security: 'starttls', username: 'u', password: '***' }],
+    ['imap', { host: 'imap', security: 'tls', username: 'u', password: '***' }],
+    ['pop3', { host: 'pop', security: 'tls', username: 'u', password: '***' }],
     ['push', { push_token: '***', expected_interval_seconds: 60 }],
     ['websocket', { url: 'wss://w', headers: { Authorization: '***' } }],
+    ['http', { url: 'https://h', method: 'GET', secret_headers: { Authorization: '***' }, basic_auth_username: 'u', basic_auth_password: '***' }],
+    ['grpc', { host: 'g', metadata: { 'x-tenant': 'a' }, secret_metadata: { authorization: '***' } }],
+    ['synthetic_api', { steps: [], secret_variables: { token: '***' } }],
+    ['synthetic_browser', { start_url: 'https://b', steps: [], secret_variables: { password: '***' } }],
   ];
   for (const [type, config] of masked) {
     const source = {

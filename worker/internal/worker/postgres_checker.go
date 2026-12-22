@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -83,6 +84,11 @@ func (c *PostgresChecker) Check(ctx context.Context, configRaw json.RawMessage, 
 	defer conn.Close(context.WithoutCancel(ctx))
 
 	metrics := &dbMetrics{ServerVersion: conn.PgConn().ParameterStatus("server_version")}
+	// pgx keeps the *tls.Conn it negotiated (sslmode prefer may have fallen
+	// back to plaintext: then there is nothing to record).
+	if tlsConn, ok := conn.PgConn().Conn().(*tls.Conn); ok {
+		metrics.TLS = certInfo(tlsConn.ConnectionState(), conn.Config().Host)
+	}
 
 	if config.Query != nil && strings.TrimSpace(*config.Query) != "" {
 		rows, err := conn.Query(ctx, *config.Query)

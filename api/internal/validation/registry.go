@@ -51,6 +51,12 @@ func (r *ValidatorRegistry) Validate(monitorType models.MonitorType, config json
 	if !ok {
 		return fmt.Errorf("unknown monitor type: %s", monitorType)
 	}
+	if err := validateSecretKeySpelling(monitorType, config); err != nil {
+		return err
+	}
+	if err := rejectTLSExpiryThreshold(monitorType, config); err != nil {
+		return err
+	}
 	return validator.ValidateConfig(config)
 }
 
@@ -119,6 +125,14 @@ func NewDefaultValidatorRegistry() *ValidatorRegistry {
 	registry.Register(models.MonitorTypeTCP, &TCPConfigValidator{})
 	registry.Register(models.MonitorTypeMySQL, &MySQLConfigValidator{})
 	registry.Register(models.MonitorTypeWebSocket, &WebSocketConfigValidator{})
+	registry.Register(models.MonitorTypeDomain, &DomainConfigValidator{})
+	registry.Register(models.MonitorTypeUDP, &UDPConfigValidator{})
+	registry.Register(models.MonitorTypeNTP, &NTPConfigValidator{})
+	registry.Register(models.MonitorTypeSMTP, &SMTPConfigValidator{})
+	registry.Register(models.MonitorTypeIMAP, &IMAPConfigValidator{})
+	registry.Register(models.MonitorTypePOP3, &POP3ConfigValidator{})
+	registry.Register(models.MonitorTypeSSH, &SSHConfigValidator{})
+	registry.Register(models.MonitorTypeMSSQL, &MSSQLConfigValidator{})
 
 	return registry
 }

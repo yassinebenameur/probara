@@ -67,13 +67,18 @@ export const EDGE_COLORS: Record<string, string> = {
   default: '#79828f',
 };
 
+export type EdgeTone = 'down' | 'suspect' | 'default';
+
+export function edgeTone(upstreamState?: MonitorState): EdgeTone {
+  return upstreamState === 'down'
+    ? 'down'
+    : upstreamState === 'suspect' || upstreamState === 'degraded'
+      ? 'suspect'
+      : 'default';
+}
+
 export function styleEdge(from: string, to: string, upstreamState?: MonitorState): Edge {
-  const tone =
-    upstreamState === 'down'
-      ? 'down'
-      : upstreamState === 'suspect' || upstreamState === 'degraded'
-        ? 'suspect'
-        : 'default';
+  const tone = edgeTone(upstreamState);
   const color = EDGE_COLORS[tone];
   return {
     id: `${from}->${to}`,
@@ -87,7 +92,20 @@ export function styleEdge(from: string, to: string, upstreamState?: MonitorState
       strokeWidth: tone === 'default' ? 1.5 : 2,
     },
     markerEnd: { type: MarkerType.ArrowClosed, color, width: 15, height: 15 },
+    // The tone it was styled for, so a live refresh restyles only edges
+    // whose upstream changed state.
+    data: { tone },
   };
+}
+
+/**
+ * The edge recoloured for its upstream's current state, keeping everything
+ * else (selection, lock flags); the same object when the tone is unchanged.
+ */
+export function restyleEdge(edge: Edge, upstreamState?: MonitorState): Edge {
+  if (edge.type !== 'dependency' || edge.data?.tone === edgeTone(upstreamState)) return edge;
+  const styled = styleEdge(edge.source, edge.target, upstreamState);
+  return { ...edge, animated: styled.animated, style: styled.style, markerEnd: styled.markerEnd, data: styled.data };
 }
 
 // Suspect and degraded share one colour on nodes and edges alike, so the

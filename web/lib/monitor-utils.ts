@@ -1,4 +1,5 @@
 import { formatLatency, formatRelativeTime } from './format';
+import { isMailType, mailDefaultPort } from './monitor-form/mail';
 import { sipCallTarget } from './sip-config';
 import { sortRows } from './sort';
 import { CheckResult, HTTPDisplayValue, Monitor, MonitorState, MonitorType, SIPMonitorConfig } from './types';
@@ -140,8 +141,22 @@ export function isFailingStatus(status: MonitorDisplayStatus): boolean {
   return status === 'down' || status === 'degraded';
 }
 
+/**
+ * A down monitor's progress toward confirming its recovery: passes counted so
+ * far and passes needed (`recovery_threshold`), or null when it is not
+ * confirming one. Until confirmed the monitor is still down, and the time
+ * counts as downtime.
+ */
+export function recoveryProgress(
+  monitor: Pick<Monitor, 'current_state' | 'consecutive_successes' | 'recovery_threshold'>
+): { passes: number; needed: number } | null {
+  const passes = monitor.consecutive_successes ?? 0;
+  if (monitor.current_state !== 'down' || passes <= 0) return null;
+  return { passes, needed: Math.max(monitor.recovery_threshold ?? 1, passes + 1) };
+}
+
 export function getEffectiveMonitorStatus(
-  monitor: Pick<Monitor, 'enabled' | 'in_maintenance' | 'current_state' | 'location_ids'>,
+  monitor: Pick<Monitor, 'enabled' | 'in_maintenance' | 'current_state' | 'location_ids' | 'consecutive_successes'>,
   results: CheckResult[]
 ): MonitorDisplayStatus {
   if (!monitor.enabled) {
@@ -149,6 +164,12 @@ export function getEffectiveMonitorStatus(
   }
   if (monitor.in_maintenance) {
     return 'maintenance';
+  }
+
+  // A monitor confirming its recovery is down whatever its latest check
+  // says: the server holds it down until enough checks in a row pass.
+  if (monitor.current_state === 'down' && (monitor.consecutive_successes ?? 0) > 0) {
+    return 'down';
   }
 
   // Multi-location monitors: the server's quorum verdict is authoritative —
@@ -197,6 +218,12 @@ export function monitorTargetLabel(type?: MonitorType | string): string {
       return 'host';
     case 'sip':
       return 'SIP target';
+    case 'domain':
+      return 'domain';
+    case 'smtp':
+    case 'imap':
+    case 'pop3':
+      return 'server';
     default:
       return 'endpoint';
   }
@@ -272,8 +299,11 @@ export function sortBySeverity<T>(
 
 /**
  * The address a monitor checks, as shown under its name: the URL for HTTP,
- * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC and TCP,
- * who a SIP test call rings (`number@domain`), the host for everything else. Null when the type has no target (push,
+ * synthetic, Prometheus and WebSocket monitors, `host:port` for gRPC, TCP,
+ * UDP (and NTP on a port other than 123) and mail servers (with the port the
+ * worker dials when none is set),
+ * who a SIP test call rings (`number@domain`), the watched name for a domain
+ * monitor, the host for everything else. Null when the type has no target (push,
  * group, agent without a host).
  */
 export function monitorTarget(monitor: Pick<Monitor, 'type' | 'config'>): string | null {
@@ -291,8 +321,19 @@ export function monitorTarget(monitor: Pick<Monitor, 'type' | 'config'>): string
       const port = (config.port as number | undefined) || (config.use_tls === false ? 80 : 443);
       return `${host}:${port}`;
     }
-    if (monitor.type === 'tcp' && host) {
+    if (monitor.type === 'domain') return str('domain');
+    if ((monitor.type === 'tcp' || monitor.type === 'udp') && host) {
       return config.port ? `${host}:${config.port}` : host;
+    }
+    if (monitor.type === 'ntp' && host) {
+      return config.port && config.port !== 123 ? `${host}:${config.port}` : host;
+    }
+    if (isMailType(monitor.type) && host) {
+      const port = (config.port as number | undefined) || mailDefaultPort(monitor.type, config.security as string | undefined);
+      return host.includes(':') && !host.startsWith('[') ? `[${host}]:${port}` : `${host}:${port}`;
+    }
+    if (monitor.type === 'ssh' && host) {
+      return `${host}:${(config.port as number | undefined) || 22}`;
     }
     if (monitor.type === 'sip' && host) {
       // A test call reads as who it rings (number@domain, or the target

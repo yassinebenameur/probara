@@ -18,12 +18,13 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Expand, Focus, LayoutGrid, Workflow, X } from 'lucide-react';
-import { DependencyMonitor } from '@/lib/types';
+import { DependencyGraphNode, DependencyMonitor } from '@/lib/types';
+import type { NodeOverlay } from '@/lib/dependency-map';
 import { addMonitorDependency, removeMonitorDependency } from '@/lib/api';
 import { useToast } from '@/components/ui/ToastProvider';
 import Button from '@/components/ui/Button';
 import { EDGE_COLORS, LEGEND, stateStyle, styleEdge } from './graphTheme';
-import { isGroupId, type AppNode, type MonitorNodeData } from './graphModel';
+import { isGroupId, patchFlowNodes, restyleFlowEdges, type AppNode, type MonitorNodeData } from './graphModel';
 import { MonitorNode } from './MonitorNode';
 import { GroupNode } from './GroupNode';
 import { DependencyEdge } from './DependencyEdge';
@@ -48,8 +49,22 @@ const FLOW_CHROME = {
 } as CSSProperties;
 
 export interface GraphCanvasProps {
+  /** The laid-out graph; a new one reseeds the canvas. */
   flowNodes: AppNode[];
   flowEdges: Edge[];
+  /** Latest node data by id: patched into the cards in place, never re-laid out. */
+  live: ReadonlyMap<string, DependencyGraphNode>;
+  overlays: ReadonlyMap<string, NodeOverlay>;
+  /**
+   * Changes when the user asked for a different view (focus, expand, filter,
+   * incident, an edit, a manual refresh): the viewport then fits the new
+   * layout. A background refresh never changes it, so it never moves the view.
+   */
+  fitKey: string;
+  /** True while an edge is being drawn, saved or is selected: refreshes then hold structural changes. */
+  onEditingChange?: (editing: boolean) => void;
+  /** The tag filter matched nothing: say so on the empty canvas. */
+  filteredOut?: boolean;
   totalServices: number;
   totalLinks: number;
   downTotal: number;
@@ -77,6 +92,11 @@ function lockEdges(edges: Edge[]): Edge[] {
 export function GraphCanvas({
   flowNodes,
   flowEdges,
+  live,
+  overlays,
+  fitKey,
+  onEditingChange,
+  filteredOut = false,
   totalServices,
   totalLinks,
   downTotal,
@@ -97,26 +117,52 @@ export function GraphCanvas({
   const { showToast } = useToast();
   const themeName = useThemeName();
   // Local copies so user drags layer on top of the computed layout; reseeded
-  // whenever the structural state (focus/expand/graph) produces a new layout.
-  const [rfNodes, setRfNodes] = useState<AppNode[]>(flowNodes);
-  const [rfEdges, setRfEdges] = useState<Edge[]>(() => (canWrite ? flowEdges : lockEdges(flowEdges)));
-
-  const mountedRef = useRef(false);
+  // whenever the structural state (focus/expand/graph) produces a new layout,
+  // and patched in place when only live data changes.
+  const liveRef = useRef({ live, overlays });
   useEffect(() => {
-    setRfNodes(flowNodes);
-    setRfEdges(canWrite ? flowEdges : lockEdges(flowEdges));
-    // The very first fit is ReactFlow's own fitView prop (it waits for node
-    // measurement); this effect only re-fits after focus/expand changes.
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
+    liveRef.current = { live, overlays };
+  }, [live, overlays]);
+  const [rfNodes, setRfNodes] = useState<AppNode[]>(() => patchFlowNodes(flowNodes, live, overlays));
+  const [rfEdges, setRfEdges] = useState<Edge[]>(() => {
+    const edges = restyleFlowEdges(flowEdges, live);
+    return canWrite ? edges : lockEdges(edges);
+  });
+
+  // The very first fit is ReactFlow's own fitView prop (it waits for node
+  // measurement); after that only a user-driven fitKey change re-fits.
+  const fittedKey = useRef(fitKey);
+  useEffect(() => {
+    const { live: currentLive, overlays: currentOverlays } = liveRef.current;
+    setRfNodes(patchFlowNodes(flowNodes, currentLive, currentOverlays));
+    const edges = restyleFlowEdges(flowEdges, currentLive);
+    setRfEdges(canWrite ? edges : lockEdges(edges));
+    if (fittedKey.current === fitKey) return;
+    fittedKey.current = fitKey;
     const timer = window.setTimeout(
       () => fitView({ padding: 0.1, duration: 400, maxZoom: 1.1 }),
       60
     );
     return () => window.clearTimeout(timer);
-  }, [flowNodes, flowEdges, fitView, canWrite]);
+  }, [flowNodes, flowEdges, fitView, canWrite, fitKey]);
+
+  // Live data: new states, alerts and marks land on the mounted cards and
+  // edges without a layout, a fit, or losing a drag, selection or edit.
+  useEffect(() => {
+    setRfNodes((ns) => patchFlowNodes(ns, live, overlays));
+    setRfEdges((es) => restyleFlowEdges(es, live));
+  }, [live, overlays]);
+
+  // Edge edits in progress (drawing, saving, a selected edge showing its
+  // unlink button) hold back structural refreshes, which would reseed rfEdges.
+  const [connecting, setConnecting] = useState(false);
+  const [pendingOps, setPendingOps] = useState(0);
+  const edgeSelected = rfEdges.some((e) => e.selected);
+  const editing = connecting || pendingOps > 0 || edgeSelected;
+  useEffect(() => {
+    onEditingChange?.(editing);
+  }, [editing, onEditingChange]);
+  useEffect(() => () => onEditingChange?.(false), [onEditingChange]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange<AppNode>[]) => setRfNodes((ns) => applyNodeChanges(changes, ns)),
@@ -146,6 +192,7 @@ export function GraphCanvas({
       const targetState = targetNode ? (targetNode.data as MonitorNodeData).monitor.current_state : undefined;
       const edge = styleEdge(conn.source, conn.target, targetState);
       setRfEdges((es) => [...es, edge]);
+      setPendingOps((n) => n + 1);
       addMonitorDependency(conn.source, conn.target)
         .then(() => {
           showToast('Dependency linked', 'success', 2500);
@@ -154,7 +201,8 @@ export function GraphCanvas({
         .catch((err) => {
           setRfEdges((es) => es.filter((e) => e.id !== edge.id));
           showToast(errorMessage(err, 'Something went wrong'), 'error');
-        });
+        })
+        .finally(() => setPendingOps((n) => n - 1));
     },
     [canWrite, isValidConnection, rfNodes, showToast, onEdgePersisted]
   );
@@ -164,6 +212,7 @@ export function GraphCanvas({
     (deleted: Edge[]) => {
       for (const edge of deleted) {
         if (isGroupId(edge.source) || isGroupId(edge.target)) continue;
+        setPendingOps((n) => n + 1);
         removeMonitorDependency(edge.source, edge.target)
           .then(() => {
             showToast('Dependency removed', 'success', 2500);
@@ -172,14 +221,15 @@ export function GraphCanvas({
           .catch((err) => {
             setRfEdges((es) => (es.some((e) => e.id === edge.id) ? es : [...es, edge]));
             showToast(errorMessage(err, 'Something went wrong'), 'error');
-          });
+          })
+          .finally(() => setPendingOps((n) => n - 1));
       }
     },
     [showToast, onEdgeRemoved]
   );
 
   const relayout = useCallback(() => {
-    setRfNodes(flowNodes);
+    setRfNodes(patchFlowNodes(flowNodes, liveRef.current.live, liveRef.current.overlays));
     window.requestAnimationFrame(() => fitView({ padding: 0.1, duration: 500 }));
   }, [flowNodes, fitView]);
 
@@ -298,11 +348,15 @@ export function GraphCanvas({
           <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
             <div className="text-center">
               <Workflow className="mx-auto h-9 w-9 text-slate-500" strokeWidth={1.5} />
-              <p className="mt-3 text-sm font-medium text-slate-400">The canvas is empty</p>
+              <p className="mt-3 text-sm font-medium text-slate-400">
+                {filteredOut ? 'No service on the map carries these tags' : 'The canvas is empty'}
+              </p>
               <p className="mt-1 max-w-xs text-xs text-slate-500">
-                {canWrite
-                  ? 'Use “Add monitor” above to place services here, then drag between them to declare who depends on whom.'
-                  : 'Pick a service in the list to see its dependencies.'}
+                {filteredOut
+                  ? 'Pick other tags, or clear the tag filter to see the whole map.'
+                  : canWrite
+                    ? 'Use “Add monitor” above to place services here, then drag between them to declare who depends on whom.'
+                    : 'Pick a service in the list to see its dependencies.'}
               </p>
             </div>
           </div>
@@ -315,6 +369,8 @@ export function GraphCanvas({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onConnectStart={() => setConnecting(true)}
+          onConnectEnd={() => setConnecting(false)}
           onEdgesDelete={canWrite ? onEdgesDelete : undefined}
           isValidConnection={isValidConnection}
           onNodeDoubleClick={(_, node) => {

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -146,6 +147,77 @@ def test_release_gate_on_composed_checkpoint(tmp_path, base):
     save_json(out / "manifest.json", manifest)
     with pytest.raises(ValueError, match="evaluated different weights"):
         verify_artifact(out)
+
+
+def test_composition_is_a_fixed_point_of_laya_load(tmp_path, base):
+    """Loading a composed checkpoint must not rewrite a file under its checksums."""
+    from laya.train import load_checkpoint
+    base_dir, lock = base
+    artifact = make_candidate(tmp_path, base)
+    out = tmp_path / "out"
+    composed = compose(artifact, base_dir, out, lock=lock)
+    load_checkpoint(str(out))
+    assert compose(artifact, base_dir, out, lock=lock) == composed
+    config = json.loads((out / "tokenizer/tokenizer_config.json").read_text())
+    assert "local_files_only" not in config and config["tokenizer_class"] != "TokenizersBackend"
+
+
+def test_historical_record_reproduces_its_weights_only(tmp_path, base):
+    """A record composed by an older transformers: weights bound, configs not, never served."""
+    from probara_ai.runtime import HistoricalArtifact
+    base_dir, lock = base
+    artifact = make_candidate(tmp_path, base)
+    approve(artifact)
+    manifest = load_manifest(artifact)
+    # Another serialization of the configs, as an older transformers wrote them.
+    older = {**manifest["composed"], "tokenizer/tokenizer_config.json": "0" * 64,
+             "tokenizer/special_tokens_map.json": "1" * 64}
+    save_json(artifact / "manifest.json", {**manifest, "composed": older})
+    with pytest.raises(ValueError, match="differs from the manifest: tokenizer/special_tokens_map.json, "
+                                         "tokenizer/tokenizer_config.json"):
+        compose(artifact, base_dir, tmp_path / "current", lock=lock)
+    refresh_manifest(artifact, cpu_format={**CPU_FORMAT, "torch": "2.8.0"})
+    compose(artifact, base_dir, tmp_path / "record", lock=lock)
+    with pytest.raises(HistoricalArtifact, match="CPU format"):
+        verify_artifact(tmp_path / "record")
+    manifest = load_manifest(artifact)
+    save_json(artifact / "manifest.json", {**manifest, "composed": {**manifest["composed"], "model.safetensors": "2" * 64}})
+    with pytest.raises(ValueError, match="differs from the manifest: model.safetensors"):
+        compose(artifact, base_dir, tmp_path / "tampered", lock=lock)
+
+
+def test_reversioned_head_is_an_unapproved_candidate(tmp_path, base):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from reversion_head import reversion
+    base_dir, lock = base
+    source = make_candidate(tmp_path, base, version="probara-laya-old")
+    approve(source)
+    out = tmp_path / "artifacts" / "probara-laya-new"
+    with pytest.raises(ValueError, match="already records the current CPU format"):
+        reversion(source, "probara-laya-new", base_dir, out, tmp_path / "work", lock=lock)
+    old_format = {**CPU_FORMAT, "torch": "2.8.0"}
+    refresh_manifest(source, cpu_format=old_format)
+    before = load_manifest(source)
+    manifest = reversion(source, "probara-laya-new", base_dir, out, tmp_path / "work", lock=lock)
+    assert manifest["version"] == "probara-laya-new" and manifest["release_approved"] is False
+    assert manifest["head_sha256"] == before["head_sha256"] and manifest["cpu_format"] == CPU_FORMAT
+    assert manifest["composed"]["model.safetensors"] == before["composed"]["model.safetensors"]
+    assert manifest["reversioned_from"] == {"version": "probara-laya-old", "cpu_format": old_format}
+    assert not {"calibration.json", "cpu-evaluation.json"} & set(manifest["files"])
+    assert json.loads((out / "rl_agent_config.json").read_text())["model_name"] == "probara-laya-new"
+    assert load_manifest(source) == before
+    with pytest.raises(ValueError, match="release gates"):
+        verify_artifact(tmp_path / "work" / "probara-laya-new")
+    approve(out)  # stands in for a passing validate_cpu.py run
+    compose(out, base_dir, tmp_path / "work" / "probara-laya-new", lock=lock)
+    verify_artifact(tmp_path / "work" / "probara-laya-new")
+    with pytest.raises(ValueError, match="release-approved"):
+        reversion(source, "probara-laya-new", base_dir, out, tmp_path / "again", lock=lock)
+    # A head that failed the gate gets no second attempt under a new format.
+    refresh_manifest(source, release_approved=False)
+    with pytest.raises(ValueError, match="not release-approved"):
+        reversion(source, "probara-laya-next", base_dir, tmp_path / "artifacts" / "probara-laya-next",
+                  tmp_path / "next", lock=lock)
 
 
 def test_candidate_output_rules(tmp_path):

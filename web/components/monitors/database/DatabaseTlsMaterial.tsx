@@ -15,12 +15,14 @@ interface DatabaseTlsMaterialProps {
   hasStoredClientKey: boolean;
   cleared: ClearedDatabaseSecrets;
   setCleared: (cleared: ClearedDatabaseSecrets) => void;
+  /** The type accepts a client certificate (mutual TLS); false shows the CA only. */
+  clientCert: boolean;
   hasTLSMaterial: boolean;
   certsOpen: boolean;
   setCertsOpen: (open: boolean) => void;
 }
 
-/** The Target panel's TLS certificates disclosure: CA, client certificate and client key (PEM). */
+/** The Target panel's TLS certificates disclosure: CA, and where the type takes one, client certificate and key (PEM). */
 export default function DatabaseTlsMaterial({
   formData,
   setFormData,
@@ -28,6 +30,7 @@ export default function DatabaseTlsMaterial({
   hasStoredClientKey,
   cleared,
   setCleared,
+  clientCert,
   hasTLSMaterial,
   certsOpen,
   setCertsOpen,
@@ -44,7 +47,7 @@ export default function DatabaseTlsMaterial({
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-ui font-medium text-slate-200">
           <ShieldCheck className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
           Custom certificates
-          <span className="text-xs font-normal text-slate-500">private CA / mutual TLS</span>
+          <span className="text-xs font-normal text-slate-500">{clientCert ? 'private CA / mutual TLS' : 'private CA'}</span>
           {hasTLSMaterial && (
             <Pill tone="neutral" size="xs">
               configured
@@ -75,23 +78,25 @@ export default function DatabaseTlsMaterial({
               </>
             )}
           </FormField>
-          <FormField label="Client certificate (PEM, optional)">
-            {(control) => (
-              <>
-                <textarea
-                  {...control}
-                  rows={4}
-                  value={formData.tls_client_cert_pem}
-                  onChange={(e) => setFormData({ ...formData, tls_client_cert_pem: e.target.value })}
-                  placeholder={'-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----'}
-                  spellCheck={false}
-                  className="input min-h-[88px] font-mono"
-                />
-                <FieldHint>Only for mutual TLS / X.509 authentication</FieldHint>
-              </>
-            )}
-          </FormField>
-          {(formData.tls_client_cert_pem.trim() !== '' || formData.tls_client_key_pem !== '' || hasStoredClientKey) && (
+          {clientCert && (
+            <FormField label="Client certificate (PEM, optional)">
+              {(control) => (
+                <>
+                  <textarea
+                    {...control}
+                    rows={4}
+                    value={formData.tls_client_cert_pem}
+                    onChange={(e) => setFormData({ ...formData, tls_client_cert_pem: e.target.value })}
+                    placeholder={'-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----'}
+                    spellCheck={false}
+                    className="input min-h-[88px] font-mono"
+                  />
+                  <FieldHint>Only for mutual TLS / X.509 authentication</FieldHint>
+                </>
+              )}
+            </FormField>
+          )}
+          {clientCert && (formData.tls_client_cert_pem.trim() !== '' || formData.tls_client_key_pem !== '' || hasStoredClientKey) && (
             <FormField
               label="Client key (PEM)"
               error={errors.tls_client_key_pem}

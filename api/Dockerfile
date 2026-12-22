@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.26.5-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 
 WORKDIR /build
 
@@ -10,19 +10,24 @@ RUN go mod download
 # Copy source code
 COPY . .
 
-# Build the API application
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/api ./api/cmd/api
-
 # Build probara-collector binaries for distribution (minimal OTel Collector,
 # OCB manifest in collector/manifest.yaml; scripts/build-collector.sh is the
 # same pipeline for local dev). The pinned builder version must match the
-# manifest's component versions — bump together.
+# manifest's component versions — bump together. Built before VERSION is
+# declared so a new release version does not rebuild the collectors.
 RUN BUILD_DIR=/app/static/collector sh scripts/build-collector.sh
 
-# Runtime stage
-FROM alpine:3.24
+# Release version stamped into shared/buildinfo (docker-build.yml passes the
+# metadata action's version, docker-compose.yml PROBARA_VERSION). Declared just
+# before the build so a new version only invalidates this layer.
+ARG VERSION=dev
+# Build the API application
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X github.com/yassinebenameur/probara/shared/buildinfo.Version=${VERSION}" -o /app/api ./api/cmd/api
 
-RUN apk --no-cache add ca-certificates tzdata
+# Runtime stage
+FROM alpine:3.25
+
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 

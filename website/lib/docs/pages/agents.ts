@@ -405,7 +405,7 @@ export const AGENTS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "Air-gapped or mirror-constrained environments do not need the `probara-collector` binary at all: the generated configuration is a standard OpenTelemetry Collector config, and a stock `otelcol-contrib` build runs it unchanged. It uses the current snake_case component names (`host_metrics`, `resource_detection`, `metrics_transform`, `otlp_http`), which need `otelcol-contrib` 0.153.0 or newer; an older upstream build rejects them as unknown components. Configs written by earlier installers use the old names (`hostmetrics`, `resourcedetection`, `metricstransform`, `otlphttp`), which the bundled collector still accepts as deprecated aliases, logging a warning at startup; re-running the install one-liner rewrites the config with the current names. Fetch the YAML from `GET /api/v1/monitors/{id}/agent/config.yaml` and distribute upstream binaries from your own mirror.",
+            "Air-gapped or mirror-constrained environments do not need the `probara-collector` binary at all: the generated configuration is a standard OpenTelemetry Collector config, and a stock `otelcol-contrib` build runs it unchanged. It uses the current snake_case component names (`host_metrics`, `resource_detection`, `metrics_transform`, `otlp_http`), which need `otelcol-contrib` 0.153.0 or newer; an older upstream build rejects them as unknown components. Configs written by earlier installers use the old names (`hostmetrics`, `resourcedetection`, `metricstransform`, `otlphttp`), which the bundled collector still accepts as deprecated aliases, logging a warning at startup. They also use the `batch` processor, which `probara-collector` 0.167.0 still includes but reports as deprecated, as current configs batch in the exporter instead. Re-running the install one-liner rewrites the config with the current names. Fetch the YAML from `GET /api/v1/monitors/{id}/agent/config.yaml` and distribute upstream binaries from your own mirror.",
         },
         {
           type: "paragraph",
@@ -470,7 +470,7 @@ export const AGENTS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "Reserved JSON keys are `status` and `error`; remaining keys are stored as metrics. Query-string values on GET are converted to integers, floating-point values, booleans, or strings when possible.",
+            "Reserved keys are `status` and `error`; remaining keys are stored as metrics. Query-string values (on `GET` and `POST`) are converted to integers, floating-point values, booleans, or strings when possible. A `POST` may combine both: the JSON body (sent with `Content-Type: application/json`) overrides the query string key by key, and any key the body omits keeps its query value, so `POST ?status=down` with a metrics-only body records a failure. The JSON body and the raw query string are each capped at 64 KiB; a larger body is rejected with HTTP 413 and a larger query string with HTTP 414, and nothing is recorded.",
         },
         {
           type: "table",
@@ -479,9 +479,10 @@ export const AGENTS_PAGE: DocPage = {
             ["`up`", "Success"],
             ["`down`", "Failure"],
             ["`error`", "Error"],
+            ["Omitted from both body and query string", "Success"],
             [
-              "Omitted or any other value",
-              "Success; validate client spelling instead of expecting rejection",
+              "Any other value",
+              "Rejected with HTTP 400; nothing is recorded",
             ],
           ],
         },

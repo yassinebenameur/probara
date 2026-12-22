@@ -17,7 +17,15 @@ export type MonitorType =
   | "tcp"
   | "mysql"
   | "websocket"
-  | "prometheus";
+  | "prometheus"
+  | "domain"
+  | "udp"
+  | "ntp"
+  | "smtp"
+  | "imap"
+  | "pop3"
+  | "ssh"
+  | "mssql";
 
 // Secret config fields (passwords, connection strings) are write-only: the
 // API returns "***" in their place, and submitting "***" back keeps the
@@ -105,10 +113,23 @@ export interface HTTPMonitorConfig {
   tls_server_name?: string;
   tls_ca_pem?: string;
   collect_timing?: boolean;
+  // Write-only (shared/secrets): secret header values and the password read
+  // back as "***". The API moves credential-named `headers` here on write.
+  secret_headers?: Record<string, string>;
+  basic_auth_username?: string;
+  basic_auth_password?: string;
 }
 
 export interface PingMonitorConfig {
   host: string;
+  /** Echoes per check, 1-10; absent sends 3 (Go models.PingMonitorConfig). */
+  count?: number;
+  /** Gap between echoes, 200-10000 ms; absent is 250, shortened to fit the timeout. */
+  interval_ms?: number;
+  /** Fail above this share of lost echoes (0 to below 100); absent fails only at 100%. */
+  max_packet_loss_pct?: number;
+  /** Fail when the average round trip exceeds it. */
+  max_rtt_ms?: number;
 }
 
 export interface DNSMonitorConfig {
@@ -125,6 +146,10 @@ export interface GRPCMonitorConfig {
   port?: number;
   service?: string;
   use_tls?: boolean;
+  metadata?: Record<string, string>;
+  // Write-only: values read back as "***". The API moves credential-named
+  // `metadata` keys here on write.
+  secret_metadata?: Record<string, string>;
 }
 
 export interface PrometheusMonitorConfig {
@@ -150,6 +175,58 @@ export interface TCPMonitorConfig {
   port: number;
   use_tls?: boolean;
   tls_skip_verify?: boolean;
+  /** Opens a tls_expiry alert under this many days left (requires use_tls). */
+  tls_min_days_valid?: number;
+  /** SNI and verification name; the host when absent (requires use_tls). */
+  tls_server_name?: string;
+  /** PEM CA certificates trusted besides the system store (requires use_tls). */
+  tls_ca_pem?: string;
+}
+
+// Mail server monitors (shared/models/mail.go): handshake plus an optional
+// login; a check never sends, reads or deletes mail.
+export type MailSecurity = "none" | "starttls" | "tls";
+
+export interface MailServerConfig {
+  host: string;
+  /** Absent: the protocol's port for the security mode (25/587/465, 143/993, 110/995). */
+  port?: number;
+  security: MailSecurity;
+  /** The fields below need starttls or tls. */
+  tls_skip_verify?: boolean;
+  tls_server_name?: string;
+  /** Opens a tls_expiry alert under this many days left. */
+  tls_min_days_valid?: number;
+  username?: string;
+  /** Write-only: read back as "***". */
+  password?: string;
+  /** Lets security none send credentials in cleartext. */
+  allow_plaintext_auth?: boolean;
+}
+
+export interface SMTPMonitorConfig extends MailServerConfig {
+  /** Name sent in EHLO/HELO; "probara.invalid" when absent. */
+  ehlo_name?: string;
+  /** Substring the 220 greeting must contain. */
+  expect_banner?: string;
+}
+
+export type IMAPMonitorConfig = MailServerConfig;
+export type POP3MonitorConfig = MailServerConfig;
+
+// SSH server check (shared/models/ssh.go): key exchange, host key pin and an
+// optional login; no session, command or forwarding. password, private_key and
+// private_key_passphrase are secret, write-only; credentials are optional as a
+// whole, and a username alone logs nothing in.
+export interface SSHMonitorConfig {
+  host: string;
+  port?: number; // default 22
+  /** "SHA256:…" (OpenSSH fingerprint); a different host key fails the check. */
+  host_key_sha256?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  private_key?: string; // secret, write-only
+  private_key_passphrase?: string; // secret, write-only
 }
 
 export interface GroupMonitorConfig {
@@ -362,6 +439,24 @@ export interface MySQLMonitorConfig extends DBTLSMaterial {
   warn_latency_ms?: number;
 }
 
+// SQL Server (shared/models/mssql.go). No client certificates: only the CA
+// part of DBTLSMaterial applies.
+export interface MSSQLMonitorConfig extends DBTLSMaterial {
+  connection_string?: string; // secret, write-only
+  host?: string;
+  port?: number;
+  database?: string;
+  username?: string;
+  password?: string; // secret, write-only
+  tls_enabled?: boolean;
+  tls_skip_verify?: boolean;
+  query?: string;
+  query_value_op?: DBQueryValueOp;
+  query_value?: string;
+  max_latency_ms?: number;
+  warn_latency_ms?: number;
+}
+
 export interface WebSocketMonitorConfig {
   url: string;
   headers?: Record<string, string>;
@@ -413,6 +508,8 @@ export interface SyntheticAPIMonitorConfig {
   failure_mode?: SyntheticFailureMode;
   variables?: Record<string, string>;
   steps: SyntheticAPIStepConfig[];
+  // Write-only {{name}} values: read back as "***", redacted from results.
+  secret_variables?: Record<string, string>;
 }
 
 export type SyntheticBrowserAction =
@@ -446,6 +543,9 @@ export interface SyntheticBrowserMonitorConfig {
   variables?: Record<string, string>;
   artifacts?: SyntheticBrowserArtifacts;
   steps: SyntheticBrowserStepConfig[];
+  // Write-only {{name}} values (a login password): read back as "***",
+  // redacted from results.
+  secret_variables?: Record<string, string>;
 }
 
 export type MonitorConfig =
@@ -465,5 +565,67 @@ export type MonitorConfig =
   | MongoDBMonitorConfig
   | RabbitMQMonitorConfig
   | MySQLMonitorConfig
+  | MSSQLMonitorConfig
+  | SSHMonitorConfig
   | WebSocketMonitorConfig
-  | PrometheusMonitorConfig;
+  | PrometheusMonitorConfig
+  | DomainMonitorConfig
+  | UDPMonitorConfig
+  | NTPMonitorConfig
+  | SMTPMonitorConfig
+  | IMAPMonitorConfig
+  | POP3MonitorConfig;
+
+// UDP request/reply (shared/models/udp.go). Exactly one of send (backslash
+// escapes decoded: \\ \n \r \t \0 \xHH) and send_hex; at least one of
+// expect (same escapes) and expect_regex. read_limit_bytes absent means 1024.
+export interface UDPMonitorConfig {
+  host: string;
+  port: number;
+  send?: string;
+  send_hex?: string;
+  expect?: string;
+  expect_regex?: string;
+  read_limit_bytes?: number;
+}
+
+// NTP server (shared/models/ntp.go). port absent means 123.
+export interface NTPMonitorConfig {
+  host: string;
+  port?: number;
+  max_offset_ms?: number;
+  max_stratum?: number;
+}
+
+// Domain registration expiry (shared/models/domain.go). min_days_valid absent
+// means 30 days.
+export interface DomainMonitorConfig {
+  domain: string;
+  min_days_valid?: number;
+}
+
+// metrics_data.domain of a domain check (shared/domainexpiry Info): the
+// expiry is known (expires_at), the name is not registered (registered
+// false), or the expiry could not be determined (unknown_reason).
+export interface DomainInfo {
+  domain: string;
+  expires_at?: string;
+  days_until_expiry?: number;
+  registered_at?: string;
+  updated_at?: string;
+  registrar?: string;
+  statuses?: string[];
+  registered?: boolean;
+  source?: 'rdap' | 'whois';
+  server?: string;
+  rdap_error?: string;
+  unknown_reason?: string;
+  /** RDAP and WHOIS both said "not registered". */
+  not_found_confirmed?: boolean;
+  /** The registry is known never to publish an expiry date. */
+  no_expiry_published?: boolean;
+  /** The date has passed but the registry reports a renew grace period. */
+  renewal_grace?: boolean;
+  /** clientHold/serverHold: registered but not delegated, so it does not resolve. */
+  on_hold?: boolean;
+}

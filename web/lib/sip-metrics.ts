@@ -1,6 +1,8 @@
-import { formatDate, formatJitter, formatLatency, formatLossPct, formatMOS, pluralize } from './format';
+import { formatJitter, formatLatency, formatLossPct, formatMOS, pluralize } from './format';
 import type { TimedSnapshot } from './metric-snapshots';
 import { lossTone, mosTone, thresholdTone } from './status-tones';
+import { formatFingerprint, inventoryLinkForMonitor } from './certificate-inventory';
+import { certificateExpiryLabel, certificateExpiryWarns } from './tls-cert';
 import type {
   CheckResult,
   SIPCallMetrics,
@@ -8,7 +10,6 @@ import type {
   SIPMediaMetrics,
   SIPMetrics,
   SIPMetricsEnvelope,
-  TLSCertInfo,
 } from './types';
 
 // Facts the monitor detail page's Server panel shows for a SIP monitor, read
@@ -23,6 +24,8 @@ export interface SIPFact {
   copyable?: boolean;
   /** Rendered as an info tip next to the value: how the value was derived. */
   tip?: string;
+  /** The value links here (the certificate row: the inventory). */
+  href?: string;
 }
 
 /** The newest result that carries a SIP envelope (older results may not). */
@@ -46,26 +49,19 @@ export function sipResponseLabel(m: SIPMetrics): string {
   return label;
 }
 
-/**
- * `expires in 12 days (Nov 1, 2026)`; empty without an expiry. Days come
- * from the worker's snapshot (whole days, truncated), the same number the
- * status page shows.
- */
-export function certificateExpiryLabel(tls: TLSCertInfo): string {
-  const days = tls.days_until_expiry;
-  if (days === undefined) return '';
-  const when = tls.not_after ? ` (${formatDate(tls.not_after)})` : '';
-  if (days < 0) return `expired ${pluralize(-days, 'day')} ago${when}`;
-  return `expires in ${pluralize(days, 'day')}${when}`;
-}
+// The certificate label is lib/tls-cert.ts's (shared with the HTTP and TCP
+// facts); re-exported for existing importers.
+export { certificateExpiryLabel };
 
 /**
  * The facts for one envelope. minDaysValid is the monitor's
  * tls_min_days_valid: a certificate inside it reads as a warning, matching
  * the tls_expiry alert the alerter opens for it. media is the monitor's
- * call.media, whose thresholds tone the call-quality rows.
+ * call.media, whose thresholds tone the call-quality rows. monitorId, when
+ * given, links the certificate row to the monitor's certificates in the
+ * inventory, as lib/monitor-server-facts.ts does for the other types.
  */
-export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaConfig): SIPFact[] {
+export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaConfig, monitorId?: string): SIPFact[] {
   const facts: SIPFact[] = [];
   if (m.server) facts.push({ key: 'server', label: 'Answered by', value: m.server });
   const address = sipAddressLabel(m);
@@ -90,10 +86,22 @@ export function sipFacts(m: SIPMetrics, minDaysValid?: number, media?: SIPMediaC
     });
   }
   const expiry = m.tls ? certificateExpiryLabel(m.tls) : '';
-  if (expiry) {
-    const days = m.tls?.days_until_expiry ?? 0;
-    const warn = days < 0 || (minDaysValid !== undefined && days < minDaysValid);
-    facts.push({ key: 'certificate', label: 'Certificate', value: expiry, tone: warn ? 'warning' : undefined });
+  if (expiry && m.tls) {
+    const warn = certificateExpiryWarns(m.tls, minDaysValid);
+    facts.push({
+      key: 'certificate',
+      label: 'Certificate',
+      value: expiry,
+      tone: warn ? 'warning' : undefined,
+      ...(monitorId ? { href: inventoryLinkForMonitor(monitorId) } : {}),
+    });
+    if (m.tls.fingerprint_sha256) {
+      facts.push({
+        key: 'fingerprint',
+        label: 'SHA-256',
+        value: formatFingerprint({ fingerprint: m.tls.fingerprint_sha256, fingerprint_derived: false }),
+      });
+    }
   }
 
   const response = sipResponseLabel(m);

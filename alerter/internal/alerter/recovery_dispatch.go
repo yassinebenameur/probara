@@ -7,12 +7,28 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/yassinebenameur/probara/shared/notifications"
+	"github.com/yassinebenameur/probara/shared/tenancy"
 )
 
 // defaultRecoveryRetryBudget bounds one recovery retry sweep. Earlier,
 // advisory phases (dispatchSuspectedCauses) stop early enough to leave it
 // this much of the tick's deadline.
 const defaultRecoveryRetryBudget = 15 * time.Second
+
+// recoveryRetryMaxAge stops retrying a recovery notice this long after the
+// alert resolved. Only a permanent provider error ends a retry by itself, so
+// without it a channel that keeps failing transiently would have every such
+// alert re-selected on every tick forever, crowding the sweep's budget, and
+// would then deliver a burst of RESOLVED messages for long-past outages once
+// it came back. 24h matches the NOTIFICATIONS stream's max age, the horizon
+// after which an asynchronously dispatched notice is dropped as well. An
+// expired recovery stays unsent: its notification state keeps its last
+// event, nothing else reads that as pending, and no state transition is
+// needed. The bound is a sweep selection rule, not a claim rule: the
+// immediate notice sent when an alert resolves is always inside it.
+const recoveryRetryMaxAge = 24 * time.Hour
 
 func (a *Alerter) recoveryRetryBudget() time.Duration {
 	if a.recoveryBudget > 0 {
@@ -41,20 +57,23 @@ func (a *Alerter) dispatchPendingRecoveries(ctx context.Context) error {
 				al.baseline_latency_ms, al.observed_latency_ms, al.anomaly_score,
 				al.metric_name, al.metric_value, al.threshold_value, al.failing_locations,
 				al.source_location_id, al.target_location_id,
-				COALESCE(sl.name, 'unknown'), COALESCE(tl.name, 'unknown')
+				COALESCE(sl.name, 'unknown'), COALESCE(tl.name, 'unknown'),
+				COALESCE(al.resolve_reason, '')
 			FROM alerts al
 			LEFT JOIN monitors m ON m.id = al.monitor_id
 			LEFT JOIN monitors rcm ON rcm.id = al.root_cause_monitor_id
 			LEFT JOIN locations sl ON sl.id = al.source_location_id
 			LEFT JOIN locations tl ON tl.id = al.target_location_id
 			WHERE al.status = 'resolved' AND al.id > $1
+			  AND al.resolved_at >= NOW() - make_interval(secs => $3)
+			  AND `+tenancy.LiveTenantSQL("al.tenant_id")+`
 			  AND EXISTS (
 				SELECT 1 FROM alert_notification_states ans
 				JOIN alert_channels ac ON ac.id = ans.channel_id
 				WHERE ans.alert_id = al.id AND ans.last_event_type <> 'resolved'
 				  AND ac.is_active = TRUE)
 			ORDER BY al.id LIMIT $2
-		`, a.recoveryCursor, batchSize)
+		`, a.recoveryCursor, batchSize, recoveryRetryMaxAge.Seconds())
 	if err != nil {
 		return fmt.Errorf("query pending recoveries: %w", err)
 	}
@@ -76,7 +95,7 @@ func (a *Alerter) dispatchPendingRecoveries(ctx context.Context) error {
 			&r.Kind, &r.TriggeredAt, &r.ResolvedAt, &r.FailureCount, &lastError,
 			&rcID, &rcDownSince, &rcName, &baseline, &observed, &score,
 			&metricName, &metricValue, &thresholdValue, &locations,
-			&sourceID, &targetID, &sourceName, &targetName); err != nil {
+			&sourceID, &targetID, &sourceName, &targetName, &r.ResolveReason); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan pending recovery: %w", err)
 		}
@@ -95,6 +114,11 @@ func (a *Alerter) dispatchPendingRecoveries(ctx context.Context) error {
 			r.SourceLocationID, r.TargetLocationID = &sourceID.UUID, &targetID.UUID
 			r.SourceLocationName, r.TargetLocationName = &sourceName, &targetName
 			p.binding.MonitorName = fmt.Sprintf("mesh: %s → %s", sourceName, targetName)
+		}
+		if r.Kind == notifications.KindLocationOffline && sourceID.Valid {
+			// Same subject as offlineLocation.binding: the location by name.
+			r.SourceLocationID, r.SourceLocationName = &sourceID.UUID, &sourceName
+			p.binding.MonitorName = sourceName
 		}
 		batch = append(batch, p)
 	}

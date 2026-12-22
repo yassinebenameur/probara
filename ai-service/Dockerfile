@@ -10,7 +10,7 @@
 #                 writes nothing outside /tmp (read-only root filesystem friendly)
 #
 # MODEL_VERSION names the committed directory ai-service/artifacts/<version>.
-ARG PYTHON_IMAGE=python:3.13.3-slim@sha256:56a11364ffe0fee3bd60af6d6d5209eba8a99c2c16dc4c7c5861dc06261503cc
+ARG PYTHON_IMAGE=python:3.13.18-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 FROM ${PYTHON_IMAGE} AS python-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
@@ -62,8 +62,8 @@ RUN python -m venv /opt/venv && \
     /opt/venv/bin/pip uninstall -y pip
 
 FROM python-base AS artifact
-ARG MODEL_VERSION=probara-laya-v4
-ENV PATH=/opt/venv/bin:$PATH HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_TF=0 CUDA_VISIBLE_DEVICES=""
+ARG MODEL_VERSION=probara-laya-v5.5
+ENV PATH=/opt/venv/bin:$PATH HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=0 USE_TF=0 CUDA_VISIBLE_DEVICES=""
 COPY --from=dependencies /opt/venv /opt/venv
 COPY ai-service/probara_ai /app/probara_ai
 COPY shared/ai/catalogue.json /app/probara_ai/catalogue.json
@@ -83,7 +83,7 @@ COPY --from=dependencies /opt/venv /opt/venv
 # Root-owned and world-readable: the service user can read but never modify code or weights.
 COPY --from=artifact /app /app
 ENV PATH=/opt/venv/bin:$PATH PYTHONPATH=/app HOME=/tmp HF_HOME=/tmp/huggingface \
-    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 USE_TF=0 \
+    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=0 HF_HUB_DISABLE_TELEMETRY=1 USE_TF=0 \
     CUDA_VISIBLE_DEVICES="" LOCAL_AI_MODEL_DIR=/app/model LOCAL_AI_THREADS=4
 WORKDIR /app
 USER 1000:1000
