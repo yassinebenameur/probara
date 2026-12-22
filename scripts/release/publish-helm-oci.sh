@@ -31,6 +31,20 @@ if [[ ! -f "$PACKAGE_FILE" ]]; then
   exit 1
 fi
 
-helm push "$PACKAGE_FILE" "$OCI_REPO"
+# helm push uploads the manifest, then looks it up to tag it. GHCR can answer
+# that lookup "not found" for a moment after accepting the upload. Pushing the
+# same package again finds the manifest in place and only tags it.
+DELAY="${HELM_PUSH_RETRY_DELAY:-5}"
+for attempt in 1 2 3 4 5; do
+  if helm push "$PACKAGE_FILE" "$OCI_REPO"; then
+    break
+  fi
+  if [[ "$attempt" == 5 ]]; then
+    echo "helm push failed ${attempt} times" >&2
+    exit 1
+  fi
+  echo "helm push failed (attempt ${attempt}), retrying in $((DELAY * attempt))s" >&2
+  sleep "$((DELAY * attempt))"
+done
 
 echo "Published Helm chart to ${OCI_REPO}/${CHART_NAME}:${VERSION}"
