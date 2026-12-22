@@ -137,7 +137,10 @@ func TestReportEmailOverSMTP(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sc.TenantID, claims.TenantID)
 	require.Equal(t, sc.ID, claims.AlertID)
-	require.NotContains(t, oneClick, "ops", "the link names no address")
+	// Decoded, since the token's random text can spell any short string.
+	decoded, err := base64.RawURLEncoding.DecodeString(token)
+	require.NoError(t, err)
+	require.NotContains(t, string(decoded), "ops@example.com", "the link names no address")
 
 	mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
 	require.NoError(t, err)
