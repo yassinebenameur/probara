@@ -12,9 +12,11 @@ and validation never changes it.
 
 Only a current-catalogue artifact is validated, and its corpus must come
 from the committed training/generate.py. A historical artifact (manifest
-catalogue other than shared/ai/catalogue.json's) is refused: the runtime
-would refuse to serve it whatever its report said, and its corpus is
-reproduced by training/history/ instead (tests/test_history.py).
+catalogue other than shared/ai/catalogue.json's, or a cpu_format other than
+probara_ai.cpu's) is refused: the runtime would refuse to serve it whatever
+its report said, and its corpus is reproduced by training/history/ instead
+(tests/test_history.py). Moving an approved head to a new CPU format is a new
+version (tools/reversion_head.py), validated here like any candidate.
 """
 import argparse
 import hashlib
@@ -22,7 +24,8 @@ import json
 import os
 import platform
 from pathlib import Path
-os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_TF="0", CUDA_VISIBLE_DEVICES="")
+os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_HUB_KERNELS="0", USE_TF="0",
+                  CUDA_VISIBLE_DEVICES="")
 import numpy as np
 import torch
 from laya.train import load_checkpoint, items_from_rows, encode_item, _forward
@@ -34,7 +37,7 @@ from probara_ai.cpu import CPU_FORMAT, prepare_cpu
 from upstream import verify_base
 from compose_artifact import compose, load_manifest, refresh_manifest
 from partitions import verify_partitions, verify_rendering
-from probara_ai.contract import VERSION, artifact_state_format, historical
+from probara_ai.contract import artifact_state_format, historical, historical_reason
 from probara_ai.gate import release_gate
 from upstream import LOCK
 
@@ -155,8 +158,8 @@ def run(args):
     if manifest.get("release_approved") is True:
         raise ValueError("Release-approved artifacts are immutable; validate a new version")
     if historical(manifest):
-        raise ValueError(f"{args.artifact.name} was trained under catalogue {manifest.get('catalogue')}, not {VERSION}: "
-                         "a historical artifact is never validated or served; train a new version")
+        raise ValueError(f"{args.artifact.name} was {historical_reason(manifest)}: "
+                         "a historical artifact is never validated or served; write a new version")
     state_format = artifact_state_format(manifest)
     verify_base(args.base)
     # A current-catalogue candidate must come from the committed generator.

@@ -1811,7 +1811,12 @@ or imported groups come back empty. Any other path that creates groups through
 - **Local AI release gate**: `release_approved` comes only from
   `ai-service/training/validate_cpu.py`; `probara_ai/gate.py` is the
   predicate and `verify_artifact` recomputes it from `cpu-evaluation.json`,
-  so editing the flag approves nothing. Never set it by hand. The image build
+  so editing the flag approves nothing. Never set it by hand. An approval
+  covers one CPU format (`probara_ai/cpu.py` `CPU_FORMAT`, which includes the
+  torch version): bumping torch makes every approved artifact historical, so
+  the same change needs a new version, made with `tools/reversion_head.py`
+  (same head) and validated again. A transformers bump keeps the approval
+  and relies on `ai-checkpoint`'s `reproduce` step. The image build
   fails for an unapproved shipped artifact (`ARG MODEL_VERSION` in
   `ai-service/Dockerfile`, which CI also reads), `docker-build` skips the
   `-local-ai` image, and `release.yml` refuses to tag while it is unapproved.
@@ -1830,7 +1835,9 @@ or imported groups come back empty. Any other path that creates groups through
   revision + per-file sha256, plus a `normalized` hash for the tokenizer
   config laya rewrites), fetched at build time by `training/upstream.py` and
   composed by `training/compose_artifact.py`, which refuses output differing
-  from the manifest's `composed` hashes. Manifest `version`, `catalogue`,
+  from the manifest's `composed` hashes (for a historical artifact, only the
+  weights and `tokenizer.json`, since transformers releases serialize the
+  configs differently). Manifest `version`, `catalogue`,
   `state_format`, `base`, `upstream_commit` and `head_sha256` are immutable:
   change one and it is a new version.
 - **Git LFS covers only `ai-service/artifacts/*/head.safetensors`**

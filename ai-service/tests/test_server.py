@@ -89,7 +89,7 @@ def test_token_budget_overflow(monkeypatch):
 def test_cancelled_request_retains_cpu_slot(monkeypatch):
     import asyncio
     import threading
-    import httpx
+    import httpx2 as httpx  # the TestClient transport Starlette uses; in requirements.lock
     entered, release = threading.Event(), threading.Event()
     class SlowRuntime(FakeRuntime):
         def predict(self, decisions, items):

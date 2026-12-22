@@ -107,13 +107,22 @@ only what training changes:
 `manifest.json` records `version`, `catalogue` (must equal
 `shared/ai/catalogue.json`'s version), `state_format`, `release_approved`,
 `cpu_format` (int8 dynamic encoder linear layers, float32 head, QNNPACK,
-torch 2.8.0), `base` (Hugging Face repo, revision and weights sha256),
+torch 2.16.0), `base` (Hugging Face repo, revision and weights sha256),
 `upstream_commit`, `head_sha256`, `files` (sha256 of every committed file)
 and `composed` (sha256 of every file composition generates). `version`,
 `catalogue`, `state_format`, `base`, `upstream_commit` and `head_sha256` are
 fixed when a candidate is written; changing any of them makes a new version.
 `python ai-service/training/compose_artifact.py verify --artifact <dir>`
 checks committed integrity without the base.
+
+Composition writes the tokenizer config in the form laya's own load leaves
+it (transformers 5 saves `tokenizer_class: TokenizersBackend`, which laya
+rewrites in place on every load) and without the loading call's
+`local_files_only`, so a composed directory never changes when loaded and its
+bytes do not depend on `HF_HUB_OFFLINE`. The configs around the weights are
+serialized by transformers, so a historical artifact (below) composed by an
+older transformers can only reproduce its `model.safetensors` and
+`tokenizer/tokenizer.json`; `compose` checks just those for it.
 
 Install Git LFS and run
 `git lfs pull --include 'ai-service/artifacts/*/head.safetensors'` before
@@ -148,15 +157,17 @@ images in stages:
 3. `dependencies`: the hash-locked CPU runtime (`requirements.lock`, torch
    from the PyTorch CPU index) plus the laya wheel.
 4. `artifact`: `compose_artifact.py compose` loads the base, overlays
-   `head.safetensors`, saves through laya's `save_checkpoint` and copies the
-   committed metadata; it refuses any result whose files differ from the
+   `head.safetensors`, saves through laya's `save_checkpoint`, normalizes the
+   tokenizer config (see Model artifact) and copies the committed metadata;
+   it refuses any result whose files differ from the
    manifest's `composed` hashes. Then the release gate,
    `probara_ai.runtime.verify_artifact`, must accept the composed checkpoint
    or the build fails.
 5. `runtime`: no git, compiler or pip; uid/gid 1000; root-owned code and
-   weights; writes only `/tmp`; `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`.
+   weights; writes only `/tmp`; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` and
+   `USE_HUB_KERNELS=0`.
 
-`ARG MODEL_VERSION` (default `probara-laya-v5.4`) names the artifact directory
+`ARG MODEL_VERSION` (default `probara-laya-v5.5`) names the artifact directory
 to ship. CI reads the shipped version from that line, so shipping a new
 artifact means committing its directory and changing that default. The
 service also runs `verify_artifact` at startup.
@@ -188,6 +199,30 @@ reach:
 the boolean does not approve anything. It also requires the report's version,
 composed weights sha256, CPU format, state format and calibration to match
 the artifact. An approved artifact is immutable.
+
+An artifact is historical, a record that `verify_artifact` refuses to serve
+and CI never ships, when its manifest `catalogue` is not
+`shared/ai/catalogue.json`'s or its `cpu_format` is not `CPU_FORMAT` in
+`probara_ai/cpu.py` (`probara_ai.contract.historical_reason`). A torch
+upgrade therefore needs a new artifact version, even for unchanged weights:
+the int8 dynamic encoder rounds activations at every layer, so float noise
+that a new torch introduces moves the decision logits. A transformers or
+tokenizers upgrade can move them too, but keeps the approval: `CPU_FORMAT`
+records torch only, so CI's held-out `reproduce` step is the check there.
+Validate a new version if it reports moved metrics. To
+ship the same head again without retraining,
+
+```sh
+python ai-service/tools/reversion_head.py --source ai-service/artifacts/<approved> \
+  --version <new> --base ai-service/.cache/base \
+  --output ai-service/artifacts/<new> --work ai-service/.cache/composed
+```
+
+copies its `head.safetensors` byte for byte and its training record into an
+unapproved candidate that names the source (`reversioned_from`) and whose
+composed weights must equal the source's. `validate_cpu.py` then calibrates
+and scores it under the new format like any candidate; that is another look
+at the held-out partition, and `local-ai-validation.md` must say so.
 
 Enforcement: the image build fails for an unapproved artifact; `build-test`
 composes every committed artifact and requires the gate to accept exactly the
@@ -231,7 +266,7 @@ pullable as soon as it is published.
 
 ## Training and validation
 
-Run from the repository root in an isolated Python 3.13.3 environment.
+Run from the repository root in an isolated Python 3.13.18 environment.
 Paths under `ai-service/.cache/` are gitignored.
 
 ```sh

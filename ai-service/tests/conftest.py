@@ -38,6 +38,11 @@ def base(tmp_path_factory):
     tokenizer = PreTrainedTokenizerFast(tokenizer_object=raw, pad_token="<pad>", unk_token="<unk>",
                                         bos_token="<bos>", eos_token="<eos>")
     save_checkpoint(model, tokenizer, cfg, str(root))
+    # Stored, like the real base after training/upstream.py fetch, in the form
+    # laya's load leaves it (it rewrites a transformers 5 TokenizersBackend
+    # tokenizer_config in place), so loading it never changes a locked file.
+    from laya.agent import _fix_tokenizer_config
+    _fix_tokenizer_config(str(root))
     (root / "README.md").write_text("fixture base\n")
     names = ("README.md", "encoder/config.json", "model.safetensors", "rl_agent_config.json",
              "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json")

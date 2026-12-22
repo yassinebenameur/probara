@@ -1,0 +1,10 @@
+{
+  "temperatures": {
+    "rca": 1.572965383529663,
+    "dependency": 1.0572439432144165
+  },
+  "thresholds": {
+    "rca": 0.77,
+    "dependency": 0.36000000000000004
+  }
+}

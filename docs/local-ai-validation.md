@@ -1,13 +1,16 @@
 # Local AI validation
 
-Status as of 2026-11-24: **`probara-laya-v5.4` is release-approved** and is the
-shipped artifact (`ai-service/Dockerfile` `ARG MODEL_VERSION`). Its CPU
-report was written by `validate_cpu.py` on the developer machine (macOS
-arm64, 4 threads); CI re-scores the held-out partition on linux/amd64 before
-an image is published, and fails if the gate no longer holds there. Every
-other committed artifact is kept only as a reproducibility record: v1 and v3
-never passed, and v4, approved and shipped until v5.4, answers catalogue
-`probara-evidence-v1` and is refused by the current service as historical.
+Status as of 2026-12-22: **`probara-laya-v5.5` is release-approved** and is the
+shipped artifact (`ai-service/Dockerfile` `ARG MODEL_VERSION`). It is
+v5.4's head, unchanged, validated again under torch 2.16.0 and transformers
+5.27.1. Its CPU report was written by `validate_cpu.py` on the developer
+machine (macOS arm64, 4 threads); CI re-scores the held-out partition on
+linux/amd64 before an image is published, and fails if the gate no longer
+holds there. Every other committed artifact is kept only as a reproducibility
+record: v1 and v3 never passed; v4, approved and shipped until v5.4, answers
+catalogue `probara-evidence-v1`; and v5.4, approved and shipped until v5.5,
+was validated under torch 2.8.0. The current service refuses both v4 and
+v5.4 as historical.
 
 The gate and the commands are in [local-ai.md](local-ai.md). All numbers
 below come from the artifacts' own reports and measure a controlled
@@ -19,7 +22,8 @@ corpus, not real-world incident accuracy.
 | v2 | 1 | CPU-feature adaptation of v1 | Lost before validation; no report exists and nothing is claimed for it |
 | `probara-laya-v3` | 2 (catalogue-aligned wording) | Head trained from the base's own head on the deployed CPU-format features, training rows only, corpus `probara-controlled-v3` | Failed CPU gates on dependency coverage; kept as v4's predecessor |
 | `probara-laya-v4` | 2 | v3's head, 3 more epochs on the same training rows plus 2,000 training-only dependency rows (`training/augment.py`) | Passed CPU gates; shipped until v5.4, now historical (catalogue v1) |
-| `probara-laya-v5.4` | 3 (pair-structure evidence, catalogue `probara-evidence-v2`) | Head trained from the base's own head on corpus `probara-controlled-v4`, then four warm-started rounds with growing training-only dependency augmentation | **Passed CPU gates; shipped** |
+| `probara-laya-v5.4` | 3 (pair-structure evidence, catalogue `probara-evidence-v2`) | Head trained from the base's own head on corpus `probara-controlled-v4`, then four warm-started rounds with growing training-only dependency augmentation | Passed CPU gates under torch 2.8.0; shipped until v5.5, now historical (CPU format) |
+| `probara-laya-v5.5` | 3 | v5.4's head, byte for byte, re-versioned for torch 2.16.0 / transformers 5.27.1 (`tools/reversion_head.py`); no training | **Passed CPU gates; shipped** |
 
 ## probara-laya-v1
 
@@ -220,13 +224,67 @@ Disclosures:
   pairs from one installation; it pins behaviour the operator judged, it is
   not an accuracy estimate.
 
+## probara-laya-v5.5
+
+v5.5 exists because of a dependency security upgrade, not a model change:
+torch 2.8.0 → 2.16.0, transformers 4.57.1 → 5.27.1 (huggingface_hub 2.8.0,
+tokenizers 0.23.3) and Python 3.13.3 → 3.13.18. The CPU format is still
+int8 dynamic encoder linear layers, float32 head and QNNPACK, but
+`cpu_format` records the torch version, so v5.4's approval does not carry
+over and v5.4 became a historical record.
+
+- **Weights:** unchanged. `tools/reversion_head.py` copied v5.4's
+  `head.safetensors` (sha256 `2af5c9c2…`) and training record; the composed
+  checkpoint is bit for bit v5.4's (`model.safetensors` `178c34d8…`). Only
+  calibration and the CPU report are v5.5's own. `training-config.json` still
+  says the head was trained on torch 2.8.0 int8 features, which is true.
+- **Why a new version is needed:** on 120 calibration rows (every 16th row of
+  each task's calibration file, 60 per task), tokenization was identical and
+  the float32 forward agreed to within 5.3e-4 in any logit across the two
+  stacks, and a single quantized linear layer gives bit-identical output
+  under both torch versions. Through the deployed int8 preparation, however,
+  the largest per-row logit difference had a median of 3.6 and a maximum of
+  10.1, and 4 of the 120 rows changed their top choice. The two stacks differ
+  by about 1e-6 after the embedding layer; re-quantizing the activations at
+  every layer amplifies that, so any torch or transformers change can move
+  int8 decisions.
+- **Selection:** none. Nothing was chosen on any partition: same weights,
+  same corpus (`probara-controlled-v4`, partitions re-verified against
+  v5.4's provenance), same gate. `validate_cpu.py` recalibrated on the
+  calibration partition and scored the held-out partition in one run, with
+  no cached scores (`score_cache` is null in the report).
+
+Deployment-format CPU evaluation (`cpu-evaluation.json`), the gate that
+decides release:
+
+| Task | Coverage | Precision | Unsupported abstention | Accuracy | Rules coverage / accuracy | Outcome |
+|---|---|---|---|---|---|---|
+| RCA | 100% | 100% | 100% | 100% | 75.9% / 85.3% | Passes |
+| Dependency | 95.9% | 100% | 100% | 97.9% | 34.1% / 66.4% | Passes |
+
+Calibrated temperature / threshold: RCA 1.573 / 0.77 (v5.4: 0.993 / 0.98),
+dependency 1.057 / 0.36 (v5.4: 0.939 / 0.45). The untuned base, calibrated
+to the same precision, covered 82.5% (RCA) and 13.1% (dependency).
+
+Disclosures:
+
+- The held-out partition is not pristine for v5.5. It is the partition
+  v5.4 was approved on, so this is another look at it with the same
+  weights. The CI-style reproduction (`local_ai_artifact.py reproduce`, the
+  `Runtime` code path) also scored it once on the developer machine. Nothing
+  was selected on it, and no setting was changed after either look.
+- The v5.4 benchmark figures above were measured under torch 2.8.0; v5.5
+  has not been benchmarked.
+- Everything said under v5.4's disclosures about the guard, the corpus and
+  real-world accuracy applies unchanged.
+
 ## Still to verify with the approved artifact
 
 - Network-disabled container inference with the real checkpoint.
 - API → JetStream → worker → persisted RCA, dependency suggestions and
   acceptance end to end.
-- The 4-CPU/4-GiB benchmark on linux/amd64 (the figures above are from
-  Docker Desktop on arm64).
+- The 4-CPU/4-GiB benchmark for v5.5, and on linux/amd64 (the figures above
+  are v5.4's, from Docker Desktop on arm64 under torch 2.8.0).
 - Disposable Kubernetes namespace acceptance. A rendered NetworkPolicy is not
   evidence of CNI enforcement; that must be checked per cluster.
 

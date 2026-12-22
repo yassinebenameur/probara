@@ -1,0 +1,106 @@
+{
+  "release_approved": true,
+  "device": "cpu",
+  "cpu_format": {
+    "encoder": "dynamic-int8-linear",
+    "head": "float32",
+    "backend": "qnnpack",
+    "torch": "2.16.0"
+  },
+  "version": "probara-laya-v5.5",
+  "state_format": 3,
+  "model_sha256": "178c34d80debe9df7e932ee93803da60e08e8c79f55995ff6da44be6c13c79fa",
+  "platform": {
+    "system": "Darwin",
+    "machine": "arm64",
+    "python": "3.13.18",
+    "threads": 4
+  },
+  "scope": "Controlled scenarios only; no real-world accuracy claim.",
+  "tasks": {
+    "rca": {
+      "held_out": {
+        "n": 1000,
+        "supported": 610,
+        "emitted": 610,
+        "correct_emitted": 610,
+        "precision": 1.0,
+        "coverage": 1.0,
+        "unsupported_abstention": 1.0,
+        "decision_accuracy": 1.0
+      },
+      "conservative_rules": {
+        "precision": 1.0,
+        "coverage": 0.759016393442623,
+        "decision_accuracy": 0.853
+      },
+      "untuned_matched_precision": {
+        "n": 1000,
+        "supported": 610,
+        "emitted": 503,
+        "correct_emitted": 503,
+        "precision": 1.0,
+        "coverage": 0.8245901639344262,
+        "unsupported_abstention": 1.0,
+        "decision_accuracy": 0.893
+      },
+      "calibration_precision_target": 1.0,
+      "temperature": 1.572965383529663,
+      "threshold": 0.77,
+      "evidence_guard_rules": {
+        "precision": 1.0,
+        "coverage": 1.0,
+        "decision_accuracy": 1.0
+      }
+    },
+    "dependency": {
+      "held_out": {
+        "n": 1000,
+        "supported": 510,
+        "emitted": 489,
+        "correct_emitted": 489,
+        "precision": 1.0,
+        "coverage": 0.9588235294117647,
+        "unsupported_abstention": 1.0,
+        "decision_accuracy": 0.979
+      },
+      "conservative_rules": {
+        "precision": 1.0,
+        "coverage": 0.3411764705882353,
+        "decision_accuracy": 0.664
+      },
+      "untuned_matched_precision": {
+        "n": 1000,
+        "supported": 510,
+        "emitted": 67,
+        "correct_emitted": 67,
+        "precision": 1.0,
+        "coverage": 0.13137254901960785,
+        "unsupported_abstention": 1.0,
+        "decision_accuracy": 0.557
+      },
+      "calibration_precision_target": 1.0,
+      "temperature": 1.0572439432144165,
+      "threshold": 0.36000000000000004,
+      "evidence_guard_rules": {
+        "precision": 1.0,
+        "coverage": 1.0,
+        "decision_accuracy": 1.0
+      },
+      "guard_note": "Dependency precision and unsupported_abstention are properties of the evidence guard (probara_ai.guard), not of the model: a pair is emitted only on a guard basis and only with the guard's own label, and corpus labels agree with the guard by construction. Coverage and decision_accuracy measure the model."
+    }
+  },
+  "score_cache": null,
+  "training_record": {
+    "release_approved": false,
+    "scope": "Controlled scenarios only; no real-world accuracy claim.",
+    "gate_failure": "Separate CPU calibration and held-out validation required.",
+    "loss_history": [
+      0.2509996385233223,
+      0.15578783538667215,
+      0.1155699364137934
+    ],
+    "training_seconds": 20898.119751207996
+  },
+  "gate_failure": null
+}
