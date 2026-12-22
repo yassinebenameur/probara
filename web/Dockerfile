@@ -1,5 +1,5 @@
 # Build stage
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
@@ -19,7 +19,13 @@ RUN mkdir -p /app/public
 RUN npm run build
 
 # Production stage
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
+
+# The server is plain `node server.js`: drop the package managers, whose
+# bundled dependencies (tar among them) only add vulnerabilities here.
+RUN apk --no-cache upgrade && \
+    rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+      /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 
 WORKDIR /app
 

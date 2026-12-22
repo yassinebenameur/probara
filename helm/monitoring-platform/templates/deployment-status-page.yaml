@@ -30,7 +30,7 @@ spec:
       {{- if .Values.postgresql.enabled }}
       initContainers:
         - name: wait-for-postgresql
-          image: busybox:1.36
+          image: busybox:1.38
           command:
             - /bin/sh
             - -c

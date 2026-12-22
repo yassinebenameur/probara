@@ -1049,7 +1049,7 @@ export const CONFIGURATION_PAGE: DocPage = {
             ['`ADMIN_USERNAME`', 'Required', '`go run ./cmd/admin` administrator upsert.'],
             ['`ADMIN_PASSWORD`', 'Required', '`go run ./cmd/admin`; do not expose in shell history in production.'],
             ['`BOOTSTRAP_DB_USER`', '`probara`', '`scripts/bootstrap-local-db.sh`.'],
-            ['`OCB_VERSION`', '`v0.159.0`', '`scripts/build-collector.sh`; pinned OpenTelemetry Collector Builder version, must match `collector/manifest.yaml`.'],
+            ['`OCB_VERSION`', '`v0.167.0`', '`scripts/build-collector.sh`; pinned OpenTelemetry Collector Builder version, must match `collector/manifest.yaml`.'],
             ['`BUILD_DIR`', '`./static/collector`', 'Output directory for downloadable collector binaries and `checksums.txt`.'],
             [
               '`GHCR_OWNER`',

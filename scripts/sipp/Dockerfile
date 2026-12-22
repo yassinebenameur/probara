@@ -7,7 +7,7 @@
 # client is checked against, next to the scripted fake UAS in
 # sip_invite_test.go. The scenarios live in the test's testdata/sipp/ and are
 # copied in at container start, so editing one needs no rebuild.
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends sip-tester=1:3.6.1-1+b2 \

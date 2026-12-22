@@ -87,7 +87,7 @@ func startNatsContainer(ctx context.Context, t *testing.T) (testcontainers.Conta
 	t.Helper()
 
 	req := testcontainers.ContainerRequest{
-		Image:        "nats:2.10-alpine",
+		Image:        "nats:2.14-alpine",
 		ExposedPorts: []string{"4222/tcp"},
 		Cmd:          []string{"-js"},
 		WaitingFor: wait.ForAll(
