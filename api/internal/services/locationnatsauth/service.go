@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -114,5 +115,28 @@ func (s *Service) Start(nc *nats.Conn) (*callout.AuthorizationService, error) {
 		nc,
 		callout.Authorizer(s.Authorize),
 		callout.ResponseSignerKey(s.issuer),
+		callout.Logger(quietLogger{}),
 	)
+}
+
+// quietLogger replaces the callout library's own logger, whose startup notice
+// prints the connection URL with the platform password in it. Only warnings
+// and errors pass; neither carries the URL.
+type quietLogger struct{}
+
+func (quietLogger) Noticef(string, ...any) {}
+func (quietLogger) Debugf(string, ...any)  {}
+func (quietLogger) Tracef(string, ...any)  {}
+
+func (quietLogger) Warnf(format string, v ...any) {
+	log.Printf("nats location auth: "+strings.TrimSpace(format), v...)
+}
+
+func (quietLogger) Errorf(format string, v ...any) {
+	log.Printf("nats location auth: "+format, v...)
+}
+
+// Fatalf only logs: a library must not end the API process.
+func (quietLogger) Fatalf(format string, v ...any) {
+	log.Printf("nats location auth: "+format, v...)
 }

@@ -44,6 +44,8 @@ type Service struct {
 	encryptor secrets.Encryptor
 	// workerImage is LOCATION_WORKER_IMAGE; empty means DefaultWorkerImage.
 	workerImage string
+	// queues are the names location workers must share with the platform.
+	queues workerQueues
 }
 
 // NewService creates a new locations service.
