@@ -766,6 +766,9 @@ or imported groups come back empty. Any other path that creates groups through
   `shared/queue.NewClient` moves a `wss://` URL's path into `nats.ProxyPath`,
   since nats.go otherwise upgrades on `/`, and refuses credentials over plain
   `ws://` to a non-loopback host.
+- **NATS connections** open through `shared/natsconn`, never `nats.Connect`:
+  `NATS_URL` holds the platform login, which nats.go prints in parse errors
+  and `ConnectedUrl()`. Log `natsconn.Address`.
 - **`BOOTSTRAP_SETUP_CODE`** (api, optional): when set, `POST
   /users/bootstrap/first` needs it (`setup_code`, constant-time compare,
   case/dash-insensitive, same 403 for missing and wrong, never logged), and
