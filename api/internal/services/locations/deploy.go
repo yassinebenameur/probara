@@ -1,6 +1,7 @@
 package locations
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/yassinebenameur/probara/api/internal/models"
 	"github.com/yassinebenameur/probara/shared/buildinfo"
+	sharedmodels "github.com/yassinebenameur/probara/shared/models"
 )
 
 // workerImageRepository is the published worker image (the Helm chart's
@@ -38,6 +40,30 @@ func DefaultWorkerImage() string {
 // (LOCATION_WORKER_IMAGE). Empty keeps DefaultWorkerImage.
 func (s *Service) ConfigureWorkerImage(image string) {
 	s.workerImage = strings.TrimSpace(image)
+}
+
+// workerQueues are the queue names a location worker must share with the
+// platform: the broker lets it use only its own consumer on this job stream
+// and its own result subject, so the worker's defaults fail wherever the
+// platform overrides them (Compose and Helm both do).
+type workerQueues struct {
+	jobStream     string
+	jobSubject    string
+	resultSubject string
+}
+
+// ConfigureQueues sets the queue names deploy snippets carry
+// (CHECK_JOB_STREAM, CHECK_JOB_SUBJECT, CHECK_RESULT_SUBJECT).
+func (s *Service) ConfigureQueues(jobStream, jobSubject, resultSubject string) {
+	s.queues = workerQueues{jobStream: jobStream, jobSubject: jobSubject, resultSubject: resultSubject}
+}
+
+func (s *Service) deployQueues() workerQueues {
+	return workerQueues{
+		jobStream:     cmp.Or(s.queues.jobStream, sharedmodels.CheckJobStream),
+		jobSubject:    cmp.Or(s.queues.jobSubject, sharedmodels.CheckJobSubject),
+		resultSubject: cmp.Or(s.queues.resultSubject, sharedmodels.CheckResultSubject),
+	}
 }
 
 func (s *Service) deployWorkerImage() string {
@@ -74,15 +100,19 @@ func (s *Service) GenerateDeployInfo(ctx context.Context, tenantID, locationID u
 		return nil, err
 	}
 
+	queues := s.deployQueues()
 	env := map[string]string{
-		"NATS_URL":            natsURL,
-		"WORKER_LOCATION_ID":  location.ID.String(),
-		"LOCATION_CREDENTIAL": credential,
-		"HTTP_PORT":           "8080",
-		"METRICS_PORT":        "9090",
+		"NATS_URL":             natsURL,
+		"WORKER_LOCATION_ID":   location.ID.String(),
+		"LOCATION_CREDENTIAL":  credential,
+		"CHECK_JOB_STREAM":     queues.jobStream,
+		"CHECK_JOB_SUBJECT":    queues.jobSubject,
+		"CHECK_RESULT_SUBJECT": queues.resultSubject,
+		"HTTP_PORT":            "8080",
+		"METRICS_PORT":         "9090",
 	}
 
-	dockerRun, compose := dockerDeploySnippets(location.Slug, s.deployWorkerImage(), natsURL, location.ID.String(), credential)
+	dockerRun, compose := dockerDeploySnippets(location.Slug, s.deployWorkerImage(), natsURL, location.ID.String(), credential, queues)
 
 	return &models.LocationDeployInfo{
 		LocationID:        location.ID,
@@ -129,7 +159,7 @@ func locationWorkerNATSURL(baseURL, locationID, credential string) (string, erro
 // namespace (rootless Docker or Podman, userns-remap) refuses to start with
 // the sysctl set, which would take the whole location offline rather than
 // only its ping checks (deployment docs, "Ping sockets").
-func dockerDeploySnippets(slug, image, natsURL, locationID, credential string) (dockerRun, compose string) {
+func dockerDeploySnippets(slug, image, natsURL, locationID, credential string, queues workerQueues) (dockerRun, compose string) {
 	containerName := "probara-worker-" + slug
 	// Port 8080 is the mesh echo endpoint (GET /mesh/echo). Publish it and set
 	// this host's reachable host:port as the location's "Mesh endpoint" to let
@@ -142,9 +172,13 @@ docker run -d \
   -e NATS_URL=%q \
   -e WORKER_LOCATION_ID=%q \
   -e LOCATION_CREDENTIAL=%q \
+  -e CHECK_JOB_STREAM=%q \
+  -e CHECK_JOB_SUBJECT=%q \
+  -e CHECK_RESULT_SUBJECT=%q \
   -e HTTP_PORT=8080 \
   -e METRICS_PORT=9090 \
-  %s`, natsTransportNote(natsURL), containerName, natsURL, locationID, credential, image)
+  %s`, natsTransportNote(natsURL), containerName, natsURL, locationID, credential,
+		queues.jobStream, queues.jobSubject, queues.resultSubject, image)
 
 	compose = fmt.Sprintf(`services:
   worker-%s:
@@ -158,8 +192,12 @@ docker run -d \
       NATS_URL: %q
       WORKER_LOCATION_ID: %q
       LOCATION_CREDENTIAL: %q
+      CHECK_JOB_STREAM: %q
+      CHECK_JOB_SUBJECT: %q
+      CHECK_RESULT_SUBJECT: %q
       HTTP_PORT: "8080"
       METRICS_PORT: "9090"
-`, slug, image, natsTransportNote(natsURL), natsURL, locationID, credential)
+`, slug, image, natsTransportNote(natsURL), natsURL, locationID, credential,
+		queues.jobStream, queues.jobSubject, queues.resultSubject)
 	return dockerRun, compose
 }

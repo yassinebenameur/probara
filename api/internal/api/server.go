@@ -171,6 +171,7 @@ func NewServer(cfg *config.APIConfig, log *logger.Logger, metricsRegistry *metri
 	locationSvc := locationservice.NewService(dbClient)
 	locationSvc.ConfigureEncryption(secretsEncryptor)
 	locationSvc.ConfigureWorkerImage(cfg.LocationWorkerImage)
+	locationSvc.ConfigureQueues(cfg.CheckJobStream, cfg.CheckJobSubject, cfg.CheckResultSubject)
 	var locationAuthorizer *locationnatsauthservice.Service
 	var locationAuthErr error
 	if cfg.NATSLocationAuthIssuerSeed != "" {

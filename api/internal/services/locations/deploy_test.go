@@ -9,6 +9,7 @@ import (
 
 	"github.com/yassinebenameur/probara/shared/buildinfo"
 	"github.com/yassinebenameur/probara/shared/locationauth"
+	sharedmodels "github.com/yassinebenameur/probara/shared/models"
 	"github.com/yassinebenameur/probara/shared/secrets"
 )
 
@@ -130,12 +131,13 @@ func TestLocationWorkerNATSURLRejectsUnsafeBase(t *testing.T) {
 // The Docker snippets never set the ping sysctl: a container in a user
 // namespace would refuse to start with it, taking the location offline.
 func TestDockerDeploySnippetsSetNoSysctl(t *testing.T) {
-	run, compose := dockerDeploySnippets("eu-west", "ghcr.io/x/probara-worker:1.2.3", "wss://loc:cred@nats.example.test/nats", "loc-id", "cred")
+	run, compose := dockerDeploySnippets("eu-west", "ghcr.io/x/probara-worker:1.2.3", "wss://loc:cred@nats.example.test/nats", "loc-id", "cred",
+		workerQueues{jobStream: "jobs-stream", jobSubject: "jobs.subject", resultSubject: "results.subject"})
 	for name, snippet := range map[string]string{"docker run": run, "compose": compose} {
 		if strings.Contains(snippet, "sysctl") || strings.Contains(snippet, "ping_group_range") {
 			t.Errorf("%s snippet sets a sysctl:\n%s", name, snippet)
 		}
-		for _, want := range []string{"ghcr.io/x/probara-worker:1.2.3", "loc-id", "8080:8080"} {
+		for _, want := range []string{"ghcr.io/x/probara-worker:1.2.3", "loc-id", "8080:8080", "jobs-stream", "jobs.subject", "results.subject"} {
 			if !strings.Contains(snippet, want) {
 				t.Errorf("%s snippet lacks %q:\n%s", name, want, snippet)
 			}
@@ -143,5 +145,18 @@ func TestDockerDeploySnippetsSetNoSysctl(t *testing.T) {
 	}
 	if !strings.Contains(run, "--name probara-worker-eu-west") || !strings.Contains(compose, "worker-eu-west:") {
 		t.Errorf("snippets do not carry the slug:\n%s\n%s", run, compose)
+	}
+}
+
+// A location worker may only use the platform's own job stream, so the snippets
+// must carry the configured names, not leave the worker on its defaults.
+func TestDeployQueues(t *testing.T) {
+	svc := &Service{}
+	if got, want := svc.deployQueues(), (workerQueues{sharedmodels.CheckJobStream, sharedmodels.CheckJobSubject, sharedmodels.CheckResultSubject}); got != want {
+		t.Errorf("unconfigured queues = %+v, want the code defaults %+v", got, want)
+	}
+	svc.ConfigureQueues("check-jobs", "check.job", "results")
+	if got, want := svc.deployQueues(), (workerQueues{"check-jobs", "check.job", "results"}); got != want {
+		t.Errorf("configured queues = %+v, want %+v", got, want)
 	}
 }
