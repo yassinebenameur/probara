@@ -46,6 +46,8 @@ access.
   (`types.ts`), the error contract (`errors.ts`), formatting (`format.ts`),
   tones (`status-tones.ts`) and the monitor form builders (`monitor-form/`).
   Unit tests sit next to the code as `*.test.ts`.
+- `e2e/`: the Playwright browser test, run with `make test-browser` from the
+  repository root (see `docs/testing.md`).
 
 ## Docker
 

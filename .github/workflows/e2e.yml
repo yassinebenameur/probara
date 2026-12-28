@@ -1,0 +1,136 @@
+name: End-to-end
+
+# Two safety nets the unit and integration suites cannot give: an upgrade from
+# each of the last two stable releases, and a browser smoke test of the whole
+# product. docs/testing.md describes both; the scripts run locally too
+# (make test-upgrade, make test-browser).
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, staging, main]
+    # Docs and the website cannot change either result. Neither check may
+    # become a required one while this filter exists: a skipped workflow never
+    # reports, and the pull request would wait for it forever.
+    paths-ignore:
+      - 'docs/**'
+      - 'website/**'
+      - '**/*.md'
+      - '.github/workflows/deploy-website.yml'
+
+permissions:
+  contents: read
+
+# As in build-test.yml: a new PR commit cancels the superseded run, pushes
+# each get a group of their own.
+concurrency:
+  group: e2e-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build the services and test tools once
+        run: scripts/e2e/build.sh
+      # An archive, because artifacts drop the executable bit.
+      - name: Pack binaries
+        run: tar -czf "$RUNNER_TEMP/e2e-bin.tgz" bin/e2e
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-bin
+          path: ${{ runner.temp }}/e2e-bin.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  upgrade:
+    name: Upgrade from the last two releases
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The release tags and their ancestry select the releases; file
+          # contents of other commits are not needed.
+          fetch-depth: 0
+          filter: blob:none
+          lfs: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-bin
+          path: ${{ runner.temp }}
+      - name: Unpack binaries
+        run: tar -xzf "$RUNNER_TEMP/e2e-bin.tgz"
+      - name: Run upgrade test
+        env:
+          E2E_SKIP_BUILD: 'true'
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: scripts/e2e/upgrade-test.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-upgrade-logs
+          path: ${{ runner.temp }}/e2e-logs
+          retention-days: 7
+
+  browser:
+    name: Browser smoke test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-bin
+          path: ${{ runner.temp }}
+      - name: Unpack binaries
+        run: tar -xzf "$RUNNER_TEMP/e2e-bin.tgz"
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+      # The app's own typecheck leaves web/e2e out.
+      - name: Typecheck the browser test
+        working-directory: web
+        run: npm exec -- tsc --noEmit -p e2e
+      - name: Read Playwright version
+        id: playwright
+        working-directory: web
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >>"$GITHUB_OUTPUT"
+      # The browser build is tied to the Playwright version.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        working-directory: web
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Run browser test
+        env:
+          E2E_SKIP_BUILD: 'true'
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: scripts/e2e/browser-test.sh
+      # Service logs plus Playwright's trace, screenshots and HTML report.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-browser-logs
+          path: ${{ runner.temp }}/e2e-logs
+          retention-days: 7

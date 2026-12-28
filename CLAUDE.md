@@ -1611,6 +1611,11 @@ or imported groups come back empty. Any other path that creates groups through
   The aggregate keeps the required `Go test (main module)` check name.
   `docs/testing.md` documents the suites, intentional optional skips and
   conservative AI checkpoint selection; update it when changing the workflow.
+- `make test-upgrade` and `make test-browser` (`scripts/e2e/`, `web/e2e/`,
+  CI `e2e.yml`) prove upgrades from the last two stable releases and a browser
+  smoke test. A deliberate change to an existing API answer needs an entry in
+  the ignore lists of `scripts/e2e/upgradecheck/seed.go`; a renamed control
+  used by `web/e2e/smoke.spec.ts` changes there too.
 - Web/website: CI runs `npm run lint`, `npx tsc --noEmit` and `npm run build`
   in both (`website/` lint allows no warnings), plus `npm test` in `web/`.
   Run the same in whichever one you touched.
