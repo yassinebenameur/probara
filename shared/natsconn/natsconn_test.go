@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"log"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 )
 
 func TestReconnectLogHidesLogin(t *testing.T) {
@@ -68,6 +70,62 @@ func TestConnectErrorHidesPassword(t *testing.T) {
 			t.Errorf("Connect(%q) error = %v, want ErrInvalidURL", natsURL, err)
 		} else if strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("Connect(%q) error quotes the password: %v", natsURL, err)
+		}
+	}
+}
+
+// A login refused for a while (an auth callout whose API or database is down)
+// must not end the connection: it comes back once the login is accepted again.
+func TestReconnectSurvivesRefusedLogins(t *testing.T) {
+	start := func(port int, password string) *server.Server {
+		srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: port, Username: "platform", Password: password, NoLog: true, NoSigs: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go srv.Start()
+		if !srv.ReadyForConnections(5 * time.Second) {
+			t.Fatal("NATS server did not start")
+		}
+		return srv
+	}
+	stop := func(srv *server.Server) {
+		srv.Shutdown()
+		srv.WaitForShutdown()
+	}
+
+	srv := start(-1, "right")
+	port := srv.Addr().(*net.TCPAddr).Port
+	refused := make(chan struct{}, 100)
+	nc, err := Connect("nats://platform:right@"+srv.Addr().String(),
+		nats.ReconnectWait(20*time.Millisecond),
+		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
+			if errors.Is(err, nats.ErrAuthorization) {
+				select {
+				case refused <- struct{}{}:
+				default:
+				}
+			}
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+
+	stop(srv)
+	srv = start(port, "other")
+	for range 3 {
+		select {
+		case <-refused:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no further login attempt; connection is %s", nc.Status())
+		}
+	}
+	stop(srv)
+	srv = start(port, "right")
+	defer stop(srv)
+	for deadline := time.Now().Add(5 * time.Second); !nc.IsConnected(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("not reconnected after the login was accepted again: %s", nc.Status())
 		}
 	}
 }
