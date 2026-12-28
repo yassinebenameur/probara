@@ -123,6 +123,9 @@ internal notes and public updates. A separate service renders status pages
 that update live in the browser. Pages have sections, published incidents and
 maintenance; visitors can switch between list, compact and wall-display kiosk
 views and, once you configure push keys, opt in to browser notifications.
+Public pages can also offer email subscribers (double opt-in, needs SMTP), a
+page can be password-protected or private (wall displays open it with a kiosk
+token), and a page can be served on your own domain.
 Restyle a page with CSS or replace its whole template, with a draft preview
 and versioned publish and revert. SLA reports compute availability from each
 monitor's state timeline and export as PDF, CSV or JSON.
@@ -170,14 +173,15 @@ monitor's state timeline and export as PDF, CSV or JSON.
 
 ## How it compares
 
-Checked against each project's public repository, docs and pricing pages on
+Probara's column was updated on 2026-12-23. The other columns were checked
+against each project's public repository, docs and pricing pages on
 2026-10-21.
 
 | | Probara | Uptime Kuma | Gatus | Better Stack | Checkly |
 |---|---|---|---|---|---|
 | **Hosting** | Self-hosted, AGPL-3.0 | Self-hosted, MIT | Self-hosted, Apache-2.0 | SaaS, free tier + paid | SaaS, free tier + metered |
 | **Web & API** | HTTP, API journeys, browser | HTTP, browser | HTTP, API suites | HTTP, API, Playwright | HTTP, API, Playwright |
-| **Network** | Ping, DNS, TCP, UDP, NTP, SSH, gRPC, WebSocket | Ping, DNS, port, gRPC, more | ICMP, DNS, TCP/UDP/SCTP, gRPC, TLS | Ping, DNS, port, SSL | ICMP, DNS, TCP, gRPC |
+| **Network** | Ping, DNS, TCP, UDP, NTP, SSH, gRPC, WebSocket, mail, domain expiry | Ping, DNS, port, gRPC, more | ICMP, DNS, TCP/UDP/SCTP, gRPC, TLS | Ping, DNS, port, SSL | ICMP, DNS, TCP, gRPC |
 | **Databases** | Postgres, MySQL, SQL Server, Mongo, Redis, RabbitMQ | More, incl. Oracle, Kafka | No | No | No |
 | **Voice / SIP** | Pings, register, test calls, audio | Pings (2.1+) | No | No | No |
 | **Vantage points** | Your workers, quorum, mesh | Its host + Globalping probes | Its host | 4+ public regions by default | 6–22 public; private on Team+ |
@@ -192,15 +196,16 @@ Checked against each project's public repository, docs and pricing pages on
   with nothing to deploy. Probara checks only from where you run a worker.
 - **Footprint and breadth.** Uptime Kuma is a single Node.js process. It
   covers more protocols (Oracle, MQTT, Kafka, SNMP and others) and links to
-  90+ notification services, where Probara has 9 channels. Gatus is one
+  100+ notification services, where Probara has 11 channels. Gatus is one
   binary configured in YAML. A default Probara Helm install requests about
   2 CPU and 3.4 Gi with local AI, or about 1 CPU and
   1.4 Gi without it.
 - **On-call and status-page extras.** Better Stack includes on-call
   scheduling and phone alerts; Probara hands paging to PagerDuty or Opsgenie.
-  Probara has no per-page custom domains (serve it behind your own domain or
-  reverse proxy), no password-protected pages and no email subscribers:
-  visitors get browser push only.
+  Probara status pages do have custom domains (you add a CNAME and a TXT
+  record and set up TLS in front of the status service, so it needs
+  configuration), password-protected and private pages, and email
+  subscribers (needs SMTP) alongside browser push.
 - **Deeper hosted AI.** The SaaS AI features (Better Stack's AI SRE,
   Checkly's root-cause analysis) investigate telemetry freely. Probara's
   model only picks from eight named causes, or answers "insufficient
@@ -215,7 +220,7 @@ also import JSON, YAML or CSV, and export everything as a portable YAML
 bundle (secrets are masked and must be re-entered).
 
 <details>
-<summary>Sources (checked 2026-10-21)</summary>
+<summary>Sources (competitors checked 2026-10-21)</summary>
 
 - Uptime Kuma: [repository](https://github.com/louislam/uptime-kuma),
   [monitor types](https://raw.githubusercontent.com/louislam/uptime-kuma/master/src/pages/EditMonitor.vue),
