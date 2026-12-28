@@ -83,6 +83,7 @@ import (
 	"github.com/yassinebenameur/probara/shared/db"
 	"github.com/yassinebenameur/probara/shared/logger"
 	"github.com/yassinebenameur/probara/shared/metrics"
+	"github.com/yassinebenameur/probara/shared/natsconn"
 	"github.com/yassinebenameur/probara/shared/queue"
 	"github.com/yassinebenameur/probara/shared/statusupdates"
 )
@@ -170,6 +171,7 @@ func NewServer(cfg *config.APIConfig, log *logger.Logger, metricsRegistry *metri
 	locationSvc := locationservice.NewService(dbClient)
 	locationSvc.ConfigureEncryption(secretsEncryptor)
 	locationSvc.ConfigureWorkerImage(cfg.LocationWorkerImage)
+	locationSvc.ConfigureQueues(cfg.CheckJobStream, cfg.CheckJobSubject, cfg.CheckResultSubject)
 	var locationAuthorizer *locationnatsauthservice.Service
 	var locationAuthErr error
 	if cfg.NATSLocationAuthIssuerSeed != "" {
@@ -490,11 +492,7 @@ func (s *Server) Start() error {
 		return fmt.Errorf("configure MCP server: %w", s.mcpErr)
 	}
 	if s.locationAuthorizer != nil {
-		nc, err := nats.Connect(s.config.NATSURL,
-			nats.RetryOnFailedConnect(true),
-			nats.MaxReconnects(-1),
-			nats.ReconnectWait(2*time.Second),
-		)
+		nc, err := natsconn.Connect(s.config.NATSURL)
 		if err != nil {
 			return fmt.Errorf("connect NATS location authorization service: %w", err)
 		}
@@ -505,6 +503,8 @@ func (s *Server) Start() error {
 		}
 		s.locationAuthConn = nc
 		s.locationAuth = auth
+		s.logger.WithFields(map[string]interface{}{"nats_address": natsconn.Address(nc)}).
+			Info("NATS location authorization service started")
 	}
 
 	if s.alertSubscriber != nil {

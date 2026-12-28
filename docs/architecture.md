@@ -357,6 +357,8 @@ as state transitions.
   state, availability, and notification-routing contracts shared by services.
 - `shared/queue` and `shared/statusupdates` separate durable work from live
   fan-out. Database persistence must not depend on a core-NATS subscriber.
+- `shared/natsconn` opens every NATS connection and keeps the login in
+  `NATS_URL` out of logs and errors.
 - `shared/secrets`, `shared/locationauth`, and the notification plugin registry
   handle encrypted configuration and delivery integrations.
 - API authorization is tenant-scoped and capability-aware. Read access does

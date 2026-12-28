@@ -125,7 +125,9 @@ the page generates a ready-to-paste `docker run` / compose snippet.
 Location workers are **NATS-only**:
 
 - Set `NATS_URL` (must be reachable from the remote network — enable NATS
-  auth/TLS before exposing it) and `WORKER_LOCATION_ID` (the location's UUID).
+  auth/TLS before exposing it), `WORKER_LOCATION_ID` (the location's UUID) and
+  `LOCATION_CREDENTIAL`, plus `CHECK_JOB_STREAM`, `CHECK_JOB_SUBJECT` and
+  `CHECK_RESULT_SUBJECT` with the platform's values. The snippet has them all.
   `wss://` URLs reach the broker's websocket listener over 443 through an
   HTTPS ingress or proxy, for networks that allow only outbound HTTPS.
 - The generated snippet pins the worker image to the API's release version

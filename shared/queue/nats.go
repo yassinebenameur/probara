@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/url"
 	"strings"
@@ -14,6 +13,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/yassinebenameur/probara/shared/natsconn"
 )
 
 // Client wraps a NATS JetStream client
@@ -81,27 +82,6 @@ type retryAfterError struct {
 func (e *retryAfterError) Error() string { return e.err.Error() }
 func (e *retryAfterError) Unwrap() error { return e.err }
 
-// reconnectOptions keeps the connection retrying forever. The nats.go
-// default gives up after 60 attempts (~2 minutes) and leaves the connection
-// permanently CLOSED, which froze every worker/alerter when the NATS pod
-// moved nodes. Keep in sync with shared/statusupdates.
-func reconnectOptions() []nats.Option {
-	return []nats.Option{
-		nats.RetryOnFailedConnect(true),
-		nats.MaxReconnects(-1),
-		nats.ReconnectWait(2 * time.Second),
-		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
-			log.Printf("nats: disconnected: %v", err)
-		}),
-		nats.ReconnectHandler(func(nc *nats.Conn) {
-			log.Printf("nats: reconnected to %s", nc.ConnectedUrl())
-		}),
-		nats.ClosedHandler(func(_ *nats.Conn) {
-			log.Printf("nats: connection permanently closed")
-		}),
-	}
-}
-
 // websocketPath lets a ws:// or wss:// URL carry an HTTP path, as in
 // "wss://probara.example.com/nats" behind a path-routed ingress. nats.go
 // ignores the URL path and upgrades on "/" unless nats.ProxyPath is set, so
@@ -155,7 +135,7 @@ func NewClient(natsURL string) (*Client, error) {
 		return nil, err
 	}
 	natsURL, pathOpts := websocketPath(natsURL)
-	nc, err := nats.Connect(natsURL, append(reconnectOptions(), pathOpts...)...)
+	nc, err := natsconn.Connect(natsURL, pathOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to NATS: %w", err)
 	}
