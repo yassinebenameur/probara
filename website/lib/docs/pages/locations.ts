@@ -73,7 +73,7 @@ export const LOCATIONS_PAGE: DocPage = {
             "Create the location in the UI or location API.",
             "Open its deployment information. Creation generates a random location credential that is stored encrypted when platform secret encryption is enabled.",
             "Copy the generated [Docker or Kubernetes configuration](/docs/deployment/#private-location-workers) into the target network.",
-            "Start the worker and wait for its heartbeat. The backend considers a location connected when its latest heartbeat is within roughly one minute.",
+            "Start the worker and wait for its heartbeat. The backend considers a location connected when its latest heartbeat is within roughly one minute. A worker with nothing assigned stays connected and waits for its first job; version 2.2.0 and earlier instead exit with `consumer not found` and restart until a monitor is assigned.",
             "Assign the location to one or more active monitors and choose a failure quorum.",
           ],
         },

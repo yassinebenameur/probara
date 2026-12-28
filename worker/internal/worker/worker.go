@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -300,6 +301,46 @@ func (w *Worker) testCheckSubject() (subject, queueGroup string) {
 	return models.TestCheckSubjectForLocation(w.config.LocationID), "workers-loc-" + w.config.LocationID
 }
 
+// locationConsumerPoll is how often a location worker without a durable looks
+// for it. Short, because the first job is already queued by then and carries a
+// deadline of twice its monitor's timeout.
+const locationConsumerPoll = 2 * time.Second
+
+// awaitLocationConsumer polls until the scheduler has created this location's
+// durable. It returns nil only when ctx ends.
+func (w *Worker) awaitLocationConsumer(ctx context.Context, consumerName string) jetstream.Consumer {
+	ticker := time.NewTicker(locationConsumerPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		consumer, err := w.queue.LookupConsumer(lookupCtx, w.config.CheckJobStream, consumerName)
+		cancel()
+		if err == nil {
+			return consumer
+		}
+		if !errors.Is(err, jetstream.ErrConsumerNotFound) && ctx.Err() == nil {
+			w.logger.WithError(err).Warn("Failed to look up the location consumer; retrying")
+		}
+	}
+}
+
+// startProcessing spawns the goroutines that take jobs from consumer.
+func (w *Worker) startProcessing(consumer jetstream.Consumer, consumerName string) {
+	w.logger.WithField("consumer", consumerName).Info("NATS consumer ready")
+	for i := 0; i < w.config.WorkerConcurrency; i++ {
+		w.wg.Add(1)
+		go func(workerID int) {
+			defer w.wg.Done()
+			w.processMessages(w.ctx, consumer, workerID)
+		}(i)
+	}
+}
+
 // Start starts the worker loop
 func (w *Worker) Start() error {
 	filterSubject := w.jobFilterSubject()
@@ -321,7 +362,7 @@ func (w *Worker) Start() error {
 	var err error
 	if w.config.LocationID != "" {
 		// Scheduler owns stream/consumer lifecycle. Remote workers only look up
-		// their pre-created durable, keeping their broker permissions consume-only.
+		// their durable, keeping their broker permissions consume-only.
 		consumer, err = w.queue.LookupConsumer(ctx, w.config.CheckJobStream, consumerName)
 	} else {
 		jobSubjects := []string{w.config.CheckJobSubject, w.config.CheckJobSubject + ".>"}
@@ -334,19 +375,27 @@ func (w *Worker) Start() error {
 			consumer, err = w.queue.CreateConsumerWithOptions(ctx, w.config.CheckJobStream, consumerName, queue.ConsumerOptions{FilterSubject: filterSubject})
 		}
 	}
-	if err != nil {
+	// The scheduler creates a location's durable with the first job it sends
+	// there, so a worker started before its location has a monitor or mesh
+	// path finds none. It then waits, heartbeating like any other. Every other
+	// error is a broken setup (stream name, permissions) and stops the worker,
+	// before a heartbeat could show the location as connected.
+	waiting := w.config.LocationID != "" && errors.Is(err, jetstream.ErrConsumerNotFound)
+	if err != nil && !waiting {
 		return fmt.Errorf("failed to initialize consumer: %w", err)
 	}
 
-	w.logger.WithField("consumer", consumerName).Info("NATS consumer created")
-
-	// Spawn worker goroutines
-	for i := 0; i < w.config.WorkerConcurrency; i++ {
+	if waiting {
+		w.logger.WithField("consumer", consumerName).Info("No jobs for this location yet; waiting for its first monitor or mesh path")
 		w.wg.Add(1)
-		go func(workerID int) {
+		go func() {
 			defer w.wg.Done()
-			w.processMessages(w.ctx, consumer, workerID)
-		}(i)
+			if consumer := w.awaitLocationConsumer(w.ctx, consumerName); consumer != nil {
+				w.startProcessing(consumer, consumerName)
+			}
+		}()
+	} else {
+		w.startProcessing(consumer, consumerName)
 	}
 
 	// Test-connection requests (core NATS request-reply, no persistence):
