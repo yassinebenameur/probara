@@ -13,16 +13,19 @@ Keep shared assertions and pure fixture builders in ordinary `*_test.go`
 files so both modes compile: a plain test calling a helper that lives in an
 integration file builds under plain `go test` but not under `-tags=unit`.
 `make lint` vets both modes and checks that every `*_integration_test.go`
-carries the tag; CI runs the same checks. The fast job runs without Docker,
-so a Docker-backed test in a plain file fails there. Nothing detects other
+carries the tag; CI runs the same checks. It then runs staticcheck, pinned in
+the `Makefile`, with its default checks minus the ones `staticcheck.conf`
+turns off with a reason. Suppress a single finding with
+`//lint:ignore <check> <reason>`; staticcheck does not read `//nolint`. The
+fast job runs without Docker, so a Docker-backed test in a plain file fails there. Nothing detects other
 misclassified dependencies (Chrome, binaries, slow in-process peers), so
 classify each test by the dependencies it needs. A test's security,
 regression or contract purpose does not change its suite.
 
 ## Go jobs
 
-`build-test.yml` runs formatting and full vetting, the fast suite, and three
-complete package groups in parallel. The complete groups intentionally also
+`build-test.yml` runs formatting, full vetting and staticcheck, the fast suite,
+and three complete package groups in parallel. The complete groups intentionally also
 run their cheap tests; this avoids changing the default full-suite behavior.
 `.github/workflows/scripts/ci.py packages` enumerates `go list ./...` and
 assigns every package exactly once through a static path-prefix map
@@ -102,14 +105,21 @@ requirements. The checkpoint job pulls and verifies the actual heads/base,
 reproduces the held-out CPU release gate unchanged, then runs
 `-m checkpoint`; the gate runs first so a test failure cannot hide it.
 
-The full checkpoint job runs on every protected-branch push and on PR changes
-to AI source, dependencies, artifacts, shared AI contracts, Helm, workflow helpers,
-or relevant packaging/startup and pytest configuration files. Unknown or unavailable diffs trigger it
-conservatively. Renames consider both old and new paths. Other PRs still run
-the fast Python suite but can complete without repeating the unchanged model
-evaluation. Selection happens inside an always-triggered workflow; the final
-`Bundled CPU AI` check permits a skipped checkpoint job only when selection
-explicitly says it is unnecessary. Release approval checks are not relaxed.
+The full checkpoint job runs on every push to `main`, and on PRs and pushes to
+`dev` or `staging` that change AI source, dependencies, artifacts, shared AI
+contracts, Helm, workflow helpers, or relevant packaging/startup and pytest
+configuration files (`ai_validation_needed` in `ci.py`). A PR is compared with
+its merge base, a push with the branch's previous head
+(`github.event.before`), so every commit of the push counts. Unknown or
+unavailable diffs trigger it conservatively: a new branch, or a force push
+whose previous head is no longer an ancestor. Renames consider both old and
+new paths. Other PRs and pushes still run the fast Python suite but can complete without repeating the unchanged model
+evaluation. A semantic-release commit bumps the chart version under `helm/`,
+so its push runs the job too. Selection happens inside an always-triggered
+workflow; the final `Bundled CPU AI` check permits a skipped checkpoint job only when selection
+explicitly says it is unnecessary. Release approval checks are not relaxed:
+`release.yml` checks the committed approval itself on every release and does
+not wait for this job, and every file that check reads selects the job.
 
 Superseded PR runs are cancelled. Every push runs in its own concurrency
 group, so protected-branch runs are never queued behind or cancelled by a
@@ -118,7 +128,19 @@ The two frontend jobs retain lint, type checking and production builds; the
 operator UI also runs its existing TypeScript tests. Extended fuzzing and Go
 benchmarks remain explicit local runs, separate from ordinary PR validation.
 
-Deployment packaging: the `Release Compose and installer` job renders the
+## Vulnerability scans
+
+`vulnerability-scan.yml` runs `govulncheck` (pinned) on the Go module and
+`npm audit` on the production dependencies of `web/` and `website/` (high and
+critical only). It runs weekly on the default branch, on PRs that change
+`go.mod`, `go.sum` or a frontend lockfile, and on manual dispatch. An advisory
+published upstream therefore never fails an unrelated PR; keep these jobs out
+of the required checks. `govulncheck` counts the standard library of the Go
+toolchain in use, so an older local Go reports more than CI does.
+
+## Deployment packaging
+
+The `Release Compose and installer` job renders the
 base Compose file and the release override (dummy values for every required
 variable; nothing is pulled or started) and runs `scripts/test-install.sh`.
 `helm-lint.yml` lints and renders the chart with the defaults, an ingress

@@ -78,10 +78,10 @@ func TestAccountTokensAreSingleUseExpireAndKeepToTheirPurpose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reset.Token.ExpiresAt.Sub(time.Now()); got < 50*time.Minute || got > 70*time.Minute {
+	if got := time.Until(reset.Token.ExpiresAt); got < 50*time.Minute || got > 70*time.Minute {
 		t.Fatalf("reset link lifetime %v, want about 1h", got)
 	}
-	if got := invite.Token.ExpiresAt.Sub(time.Now()); got < 6*24*time.Hour || got > 8*24*time.Hour {
+	if got := time.Until(invite.Token.ExpiresAt); got < 6*24*time.Hour || got > 8*24*time.Hour {
 		t.Fatalf("invite lifetime %v, want about 7 days", got)
 	}
 

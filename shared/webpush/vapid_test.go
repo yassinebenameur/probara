@@ -4,7 +4,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"encoding/base64"
-	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -178,9 +177,9 @@ func publicKeyFrom(t *testing.T, encoded string) *ecdsa.PublicKey {
 	if err != nil {
 		t.Fatalf("decode public key: %v", err)
 	}
-	return &ecdsa.PublicKey{
-		Curve: elliptic.P256(),
-		X:     new(big.Int).SetBytes(raw[1:33]),
-		Y:     new(big.Int).SetBytes(raw[33:]),
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+	if err != nil {
+		t.Fatalf("parse public key: %v", err)
 	}
+	return pub
 }

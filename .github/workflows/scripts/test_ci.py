@@ -1,6 +1,8 @@
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,7 +23,24 @@ class ChangesTest(unittest.TestCase):
                 self.assertTrue(ci.ai_validation_needed("pull_request", [path]))
         for event in ["push", "workflow_dispatch", "unknown"]:
             self.assertTrue(ci.ai_validation_needed(event, []))
+        self.assertTrue(ci.ai_validation_needed("workflow_dispatch", [], "refs/heads/dev"))
         self.assertTrue(ci.ai_validation_needed("pull_request", None))
+
+    def test_push_selects_by_path_on_dev_and_staging_only(self):
+        unrelated = ["api/internal/mcp/extras.go"]
+        for ref in ["refs/heads/dev", "refs/heads/staging"]:
+            with self.subTest(ref=ref):
+                self.assertFalse(ci.ai_validation_needed("push", unrelated, ref))
+                self.assertTrue(ci.ai_validation_needed("push", None, ref))
+                # What release.yml's gate reads: a checkpoint cannot change
+                # on a release branch without being validated there.
+                for path in ["ai-service/Dockerfile", "ai-service/artifacts/probara-laya-x/manifest.json",
+                             "ai-service/artifacts/probara-laya-x/cpu-evaluation.json",
+                             "ai-service/probara_ai/gate.py", "shared/ai/catalogue.json"]:
+                    self.assertTrue(ci.ai_validation_needed("push", unrelated + [path], ref))
+        for ref in ["refs/heads/main", "refs/heads/dev2", "refs/tags/dev", "dev", ""]:
+            with self.subTest(ref=ref):
+                self.assertTrue(ci.ai_validation_needed("push", unrelated, ref))
 
     def test_renames_keep_deleted_dependency_path(self):
         diff = b"ai-service/old.py\0docs/new.py\0docs/with spaces.md\0"
@@ -34,6 +53,57 @@ class ChangesTest(unittest.TestCase):
     def test_unavailable_diff_is_conservative(self):
         with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "git")):
             self.assertIsNone(ci.changed_paths("unavailable", "head"))
+
+
+class PushSelectionTest(unittest.TestCase):
+    """The changes command against a real history, as the workflow runs it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.repo = Path(directory.name)
+        self.git("init", "-q")
+        self.first = self.commit("README.md")
+        self.ai = self.commit("ai-service/probara_ai/gate.py")
+        self.head = self.commit("web/lib/api.ts")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=ci", "-c", "user.email=ci@example.com",
+                               "-c", "commit.gpgsign=false", *args],
+                              cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+        return self.git("rev-parse", "HEAD")
+
+    def needed(self, base, ref="refs/heads/dev", head=None):
+        env = {key: value for key, value in os.environ.items() if key != "GITHUB_OUTPUT"}
+        result = subprocess.run([sys.executable, ci.__file__, "changes", "--event", "push", "--ref", ref,
+                                 "--base", base, "--head", head or self.head],
+                                cwd=self.repo, env=env, check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
+    def test_push_compares_with_the_previous_head(self):
+        self.assertEqual(self.needed(self.ai), "ai_validation=false")
+        # Every commit of the push counts, not only the last one.
+        self.assertEqual(self.needed(self.first), "ai_validation=true")
+        self.assertEqual(self.needed(self.ai, ref="refs/heads/main"), "ai_validation=true")
+
+    def test_unknown_previous_head_keeps_validation(self):
+        for base in ["", "0" * 40, "1" * 40]:
+            with self.subTest(base=base):
+                self.assertEqual(self.needed(base), "ai_validation=true")
+
+    def test_force_push_keeps_validation(self):
+        self.git("checkout", "-q", "-b", "rewritten", self.first)
+        rewritten = self.commit("docs/new.md")
+        # The dropped AI commit is not in the merge-base diff of the new head.
+        self.assertEqual(ci.ai_validation_needed("pull_request", ["docs/new.md"]), False)
+        self.assertEqual(self.needed(self.head, head=rewritten), "ai_validation=true")
 
 
 class PackageGroupsTest(unittest.TestCase):

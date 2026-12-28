@@ -284,12 +284,6 @@ func writeAuthError(w http.ResponseWriter, message string) {
 	w.Write([]byte(`{"error":"unauthorized","message":"` + message + `"}`))
 }
 
-func writeForbiddenError(w http.ResponseWriter, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusForbidden)
-	w.Write([]byte(`{"error":"forbidden","message":"` + message + `"}`))
-}
-
 // WorkspaceNotFoundCode is the error code of a request scoped to a workspace
 // the caller cannot open: deleted, never created, or (for a member) one they
 // do not belong to.

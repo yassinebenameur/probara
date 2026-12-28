@@ -10,6 +10,9 @@ import sys
 
 MODULE = "github.com/yassinebenameur/probara/"
 SHARDS = ("api", "alerting-worker", "platform")
+# Pushes to these branches validate the AI checkpoint only when its inputs
+# changed; main, and any other ref, always does.
+PATH_SELECTED_REFS = ("refs/heads/dev", "refs/heads/staging")
 SUMMARY_FAILURE_BYTES = 512 * 1024
 # These tests explicitly generate local previews or validate an optional binary.
 # Docker and Chrome skips are deliberately not allowed in the full CI suite.
@@ -43,10 +46,12 @@ def shard_for(package):
     return "platform"
 
 
-def ai_validation_needed(event, paths):
-    # Protected-branch pushes always reproduce the full release gate. Unknown
+def ai_validation_needed(event, paths, ref=""):
+    # Only PRs and dev/staging pushes may skip the full release gate. Unknown
     # events/diffs are conservative, and renames include both sides of the diff.
-    if event != "pull_request" or paths is None:
+    if event != "pull_request" and not (event == "push" and ref in PATH_SELECTED_REFS):
+        return True
+    if paths is None:
         return True
     prefixes = ("ai-service/", "shared/ai/", "helm/", ".github/workflows/", "scripts/local-ai")
     exact = {".gitattributes", ".dockerignore", "pytest.ini", "scripts/check-local-ai-packaging.py", "Makefile",
@@ -63,6 +68,16 @@ def changed_paths(base, head):
         return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
     except subprocess.CalledProcessError:
         return None
+
+
+def pushed_paths(before, head):
+    # A new branch has a zeroed previous head; after a force push the old head
+    # is unreachable, and its diff would miss what the push dropped.
+    if not before.strip("0"):
+        return None
+    if subprocess.run(["git", "merge-base", "--is-ancestor", before, head], capture_output=True).returncode:
+        return None
+    return changed_paths(before, head)
 
 
 def annotation(message):
@@ -175,6 +190,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     changes = commands.add_parser("changes")
     changes.add_argument("--event", required=True)
+    changes.add_argument("--ref", default="")
+    # The PR's base commit, or the branch's previous head for a push.
     changes.add_argument("--base", default="")
     changes.add_argument("--head", default="HEAD")
     packages = commands.add_parser("packages")
@@ -189,8 +206,9 @@ def main():
     required.add_argument("--suite", choices=("go", "ai", "all"), default="all")
     args = parser.parse_args()
     if args.command == "changes":
-        paths = changed_paths(args.base, args.head) if args.event == "pull_request" and args.base else None
-        needed = ai_validation_needed(args.event, paths)
+        select = {"pull_request": changed_paths, "push": pushed_paths}.get(args.event)
+        paths = select(args.base, args.head) if select and args.base else None
+        needed = ai_validation_needed(args.event, paths, args.ref)
         value = f"ai_validation={'true' if needed else 'false'}\n"
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:

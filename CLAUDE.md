@@ -1582,9 +1582,10 @@ or imported groups come back empty. Any other path that creates groups through
   there: `go build ./...`, then `go test` scoped to what you touched
   (`go test ./api/...`, `go test ./shared/notifications/...`). `make test`
   runs the whole module with `-race` (skipping `scripts/`); `make lint` fails
-  on gofmt drift, `go vet` findings in either build mode, or an
-  integration file missing its build tag. The full api suite takes >2 min — run
-  it in the background.
+  on gofmt drift, `go vet` findings in either build mode, an
+  integration file missing its build tag, or staticcheck findings (version
+  pinned in the `Makefile`, disabled rules in `staticcheck.conf`).
+  The full api suite takes >2 min — run it in the background.
 - Tests sit next to the code; external-service, browser and binary-backed
   cases are `*_integration_test.go` with `//go:build !unit`. Plain `go test`
   and `make test` still run everything; `make test-unit` / `go test -tags=unit`

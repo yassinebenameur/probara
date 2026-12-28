@@ -22,7 +22,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"math/big"
 	"net/url"
 	"strings"
 	"time"
@@ -62,11 +61,17 @@ func GenerateKeys() (Keys, error) {
 		return Keys{}, fmt.Errorf("generate p256 key: %w", err)
 	}
 
-	pub := elliptic.Marshal(elliptic.P256(), priv.PublicKey.X, priv.PublicKey.Y) //nolint:staticcheck // uncompressed point is the wire format Web Push requires
-	// Left-pad to the full 32 bytes: a scalar with leading zero bytes would
-	// otherwise round-trip to a shorter key that push services reject.
-	d := make([]byte, 32)
-	priv.D.FillBytes(d)
+	// The uncompressed point is the wire format Web Push requires.
+	pub, err := priv.PublicKey.Bytes()
+	if err != nil {
+		return Keys{}, fmt.Errorf("encode p256 public key: %w", err)
+	}
+	// Bytes left-pads to the full 32 bytes: a scalar with leading zero bytes
+	// would otherwise round-trip to a shorter key that push services reject.
+	d, err := priv.Bytes()
+	if err != nil {
+		return Keys{}, fmt.Errorf("encode p256 private key: %w", err)
+	}
 
 	return Keys{
 		Public:  base64.RawURLEncoding.EncodeToString(pub),
@@ -85,15 +90,10 @@ func parsePrivateKey(encoded string) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("vapid private key must be 32 bytes, got %d", len(raw))
 	}
 
-	d := new(big.Int).SetBytes(raw)
-	curve := elliptic.P256()
-	if d.Sign() == 0 || d.Cmp(curve.Params().N) >= 0 {
+	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
+	if err != nil {
 		return nil, fmt.Errorf("vapid private key is out of range for P-256")
 	}
-
-	priv := &ecdsa.PrivateKey{D: d}
-	priv.PublicKey.Curve = curve
-	priv.PublicKey.X, priv.PublicKey.Y = curve.ScalarBaseMult(raw)
 	return priv, nil
 }
 

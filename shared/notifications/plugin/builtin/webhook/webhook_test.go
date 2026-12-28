@@ -257,10 +257,11 @@ func TestValidate_RejectsReservedAndCaseCollidingHeaders(t *testing.T) {
 
 func TestComputeSignature_Stable(t *testing.T) {
 	body := []byte(`{"foo":"bar"}`)
-	if computeSignature("k", body) != computeSignature("k", body) {
+	first, second := computeSignature("k", body), computeSignature("k", body)
+	if first != second {
 		t.Fatal("same inputs must produce same signature")
 	}
-	if computeSignature("k", body) == computeSignature("k2", body) {
+	if first == computeSignature("k2", body) {
 		t.Fatal("different secrets must produce different signatures")
 	}
 }

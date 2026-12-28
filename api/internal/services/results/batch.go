@@ -193,7 +193,7 @@ func (s *Service) GetMonitorResultsBatch(ctx context.Context, tenantID uuid.UUID
 	for _, id := range regular {
 		requested[id] = struct{}{}
 	}
-	var leafIDs, leafOnlyIDs []uuid.UUID
+	var leafOnlyIDs []uuid.UUID
 	seenLeaf := map[uuid.UUID]struct{}{}
 	for _, leaves := range leavesByGroup {
 		for _, leafID := range leaves {
@@ -201,7 +201,6 @@ func (s *Service) GetMonitorResultsBatch(ctx context.Context, tenantID uuid.UUID
 				continue
 			}
 			seenLeaf[leafID] = struct{}{}
-			leafIDs = append(leafIDs, leafID)
 			if _, ok := requested[leafID]; !ok {
 				leafOnlyIDs = append(leafOnlyIDs, leafID)
 			}

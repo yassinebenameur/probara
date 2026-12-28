@@ -252,7 +252,7 @@ func startSIPp(t *testing.T, scenarioPath, transport string, media *sippMedia) (
 			FileMode:          0o644,
 		}},
 		Cmd:        cmd,
-		WaitingFor: wait.ForAll(ready...).WithStartupTimeout(60 * time.Second),
+		WaitingFor: wait.ForAll(ready...).WithDeadline(60 * time.Second),
 	}
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{ContainerRequest: req, Started: true})
 	testcontainers.CleanupContainer(t, c)

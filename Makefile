@@ -1,4 +1,4 @@
-.PHONY: help up down restart logs build build-collector-static kuma-export seed-demo seed-demo-targets seed-demo-stop seed-demo-teardown clean ps healthcheck migrate test test-unit test-cover lint fmt vet start-all stop-all restart-all start-all-local stop-all-local restart-all-local dev-start dev-stop logs-api logs-scheduler logs-worker logs-status rebuild db-shell db-backup db-restore openapi
+.PHONY: help up down restart logs build build-collector-static kuma-export seed-demo seed-demo-targets seed-demo-stop seed-demo-teardown clean ps healthcheck migrate test test-unit test-cover lint fmt vet staticcheck start-all stop-all restart-all start-all-local stop-all-local restart-all-local dev-start dev-stop logs-api logs-scheduler logs-worker logs-status rebuild db-shell db-backup db-restore openapi
 
 # Local AI runs beside the platform, never in its way: its image build fails on
 # purpose for an artifact that is not release-approved, and Compose aborts a
@@ -53,9 +53,10 @@ help:
 	@echo "  make test-unit   - Run the fast suite without external services"
 	@echo "  make openapi     - Regenerate api/openapi.json from the router and MCP catalog"
 	@echo "  make test-cover  - Run tests and open coverage report in browser"
-	@echo "  make lint        - Run go vet and fmt checks"
+	@echo "  make lint        - Run fmt, go vet and staticcheck checks"
 	@echo "  make fmt         - Check Go formatting (gofmt -l; does not rewrite)"
 	@echo "  make vet         - Run go vet"
+	@echo "  make staticcheck - Run staticcheck (pinned; rules in staticcheck.conf)"
 	@echo ""
 	@echo "Service-specific logs:"
 	@echo "  make logs-api    - View API logs"
@@ -321,7 +322,7 @@ test-cover: test
 	@echo "Opening coverage report..."
 	go tool cover -html=coverage.out
 
-lint: fmt vet
+lint: fmt vet staticcheck
 	@echo "✅ Lint checks passed"
 
 fmt:
@@ -340,3 +341,14 @@ vet:
 	go vet -tags=unit ./...
 	@python3 -m unittest discover -s .github/workflows/scripts -p test_ci.py -k LayoutTest
 	@echo "✅ go vet passed"
+
+# The one pin of the linter, run by CI too. A release supports the Go versions
+# its go.mod and release notes name, so bump it with a new Go minor. The unit
+# tag only removes files, so the default build mode covers every one of them
+# (under -tags=unit, helpers used by integration tests would report as unused).
+STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+staticcheck:
+	@echo "Running staticcheck..."
+	go run $(STATICCHECK) ./...
+	@echo "✅ staticcheck passed"

@@ -1395,10 +1395,6 @@ func (p *fakeIncidentStatusUpdatePublisher) Reset() {
 	p.events = nil
 }
 
-func strPtr(s string) *string {
-	return &s
-}
-
 // insertAutoIncidentForAlert creates the auto-incident the alerter opens for a
 // firing alert (auto-created, keyed on the monitor), links the alert and its
 // monitor to it and writes the alerter's "auto-created" timeline entry.

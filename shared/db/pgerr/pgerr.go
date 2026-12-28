@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 )
 
 const (
@@ -24,7 +25,7 @@ func As(err error) (*pq.Error, bool) {
 	return pqErr, true
 }
 
-func hasCode(err error, codes ...pq.ErrorCode) bool {
+func hasCode(err error, codes ...pqerror.Code) bool {
 	pqErr, ok := As(err)
 	if !ok {
 		return false
