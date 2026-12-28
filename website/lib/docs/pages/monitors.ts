@@ -698,16 +698,34 @@ export const MONITORS_PAGE: DocPage = {
           rows: [
             [
               "`tls_enabled`",
-              "Enable transport TLS where the monitor is not controlled by a PostgreSQL `ssl_mode`",
+              "Require TLS with a verified certificate, in field and connection-string mode alike. PostgreSQL uses `ssl_mode` instead (`disable`, `require`, `verify-full`)",
             ],
-            ["`tls_skip_verify`", "Skip server certificate verification"],
-            ["`tls_ca_pem`", "Additional trusted CA certificate(s)"],
+            ["`tls_skip_verify`", "Skip server certificate verification (not for PostgreSQL, where `ssl_mode` decides)"],
+            [
+              "`tls_ca_pem`",
+              "Trusted CA certificate(s). They replace the system trust store: only a certificate issued by one of them is accepted",
+            ],
             ["`tls_client_cert_pem`", "Client certificate for mutual TLS"],
             [
               "`tls_client_key_pem`",
               "Client private key; must be paired with the client certificate. Turning TLS off in the operator UI (or PostgreSQL `ssl_mode` `disable`) submits it as `\"\"`, clearing the stored key along with the certificate",
             ],
           ],
+        },
+        {
+          type: "paragraph",
+          text:
+            "With a connection string the TLS fields still count: asking for TLS in a field (`tls_enabled`, `ssl_mode`, a pasted CA or client certificate) never ends in a plaintext login, and the fields never weaken what the string asks for. Where the two contradict each other, such as `sslmode=disable` next to a CA, the API refuses the monitor; one that is already stored, or whose connection string was not resubmitted, fails its checks with a `config:` error that names the conflict and never quotes the connection string. A connection string without any TLS field behaves as its driver defines. Earlier versions ignored some of these fields next to a connection string, so such a monitor can start failing with a `tls:` error until the server's TLS, the CA or the fields are corrected. With the discrete fields this concerns only a PostgreSQL client certificate that was being ignored: with `ssl_mode: disable`, or without an `ssl_mode` on a server that offers no TLS, the check used to log in over plaintext and now fails.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "PostgreSQL holds to the stricter of `ssl_mode` and the connection string's `sslmode`; with neither, it tries TLS without verification and falls back to plaintext (`prefer`). `require` means TLS without certificate verification. A pasted CA is always enforced: the chain and the host name are checked (`verify-full`), whatever weaker mode is set, unless the connection string says `sslmode=verify-ca`, which checks the chain but not the name. A client certificate also requires TLS. Next to a connection string the server certificate is then verified unless `require` is set; with the discrete fields an empty `ssl_mode` means `require`, so set `verify-full` or paste the CA to verify it. `ssl_mode: disable` cannot be combined with TLS certificates or with an `sslmode` of `require` or stricter, nor `sslmode=disable` with TLS certificates or an `ssl_mode` of `require` or `verify-full`.",
+        },
+        {
+          type: "paragraph",
+          text:
+            "MySQL and MongoDB use TLS when the connection string turns it on (`tls=true`; for MongoDB also `ssl=true` and any `mongodb+srv://` URI), when `tls_enabled` is set, or when TLS certificates are pasted; next to a MySQL connection string `tls_skip_verify` alone also turns on TLS, unverified. The certificate is verified against the connection string's host, unless `tls_skip_verify` is set or the string itself skips verification (`tls=skip-verify` for MySQL, `tlsInsecure=true` for MongoDB). A MySQL driver DSN with `tls=preferred` accepts any certificate and falls back to plaintext on its own, but not next to `tls_enabled` or certificates. `tls=false` (or MongoDB's `ssl=false`) next to `tls_enabled` or certificates is refused.",
         },
         {
           type: "paragraph",
@@ -722,7 +740,7 @@ export const MONITORS_PAGE: DocPage = {
         {
           type: "paragraph",
           text:
-            "SQL Server monitors use the TDS protocol over TCP only (no named pipes or shared memory). With TLS off they follow the driver's default: only the login packet is encrypted and the server certificate is not verified. `tls_enabled` encrypts the whole connection and verifies the certificate against the host name, the system store and `tls_ca_pem`, unless `tls_skip_verify` (also `TrustServerCertificate=true`) is set; the certificate is then recorded under `mssql.tls`. `tls_ca_pem` is accepted only where the certificate is verified: with `tls_enabled` in field mode, or a connection string with `encrypt=true` (or `strict`) and no `TrustServerCertificate`, and never with `tls_skip_verify`. SQL Server logins take no client certificate, so `tls_client_cert_pem` and `tls_client_key_pem` are refused, as are the `certificate` and `serverCertificate` connection-string parameters, which name files on the worker — paste the CA into `tls_ca_pem` instead. A monitor only logs in, so `change password`, `protocol=admin` and an `admin:` server (the dedicated admin connection) are refused too. These parameters are refused in every spelling the driver accepts (any case, spaces, the URI, ADO and `odbc:` forms), a URI must start with `sqlserver://` in lower case (the driver reads any other spelling as an ADO string), and a connection string the driver cannot parse fails with a fixed message that never quotes it. A named instance (`host\\instance`) needs a connection string; resolving it queries the SQL Server Browser on UDP 1434 through the same network policy. Logins are SQL Server authentication; Windows (NTLM) logins written as `DOMAIN\\user` in a connection string are passed to the driver but not tested here.",
+            "SQL Server monitors use the TDS protocol over TCP only (no named pipes or shared memory). With TLS off they follow the driver's default: only the login packet is encrypted and the server certificate is not verified. `tls_enabled` encrypts the whole connection and verifies the certificate against the host name and the system store, or only against `tls_ca_pem` when one is pasted (it replaces the system store), unless `tls_skip_verify` (also `TrustServerCertificate=true`) is set; the certificate is then recorded under `mssql.tls`. Next to a connection string without an `encrypt` parameter `tls_enabled` means `encrypt=true`; next to one that turns encryption off (`encrypt=disable` or `encrypt=false`) it is refused. `tls_ca_pem` is accepted only where the certificate is verified: with `tls_enabled`, or a connection string with `encrypt=true` (or `strict`), and never with `TrustServerCertificate=true` or `tls_skip_verify`. SQL Server logins take no client certificate, so `tls_client_cert_pem` and `tls_client_key_pem` are refused, as are the `certificate` and `serverCertificate` connection-string parameters, which name files on the worker — paste the CA into `tls_ca_pem` instead. A monitor only logs in, so `change password`, `protocol=admin` and an `admin:` server (the dedicated admin connection) are refused too. These parameters are refused in every spelling the driver accepts (any case, spaces, the URI, ADO and `odbc:` forms), a URI must start with `sqlserver://` in lower case (the driver reads any other spelling as an ADO string), and a connection string the driver cannot parse fails with a fixed message that never quotes it. A named instance (`host\\instance`) needs a connection string; resolving it queries the SQL Server Browser on UDP 1434 through the same network policy. Logins are SQL Server authentication; Windows (NTLM) logins written as `DOMAIN\\user` in a connection string are passed to the driver but not tested here.",
         },
         {
           type: "callout",

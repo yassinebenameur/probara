@@ -136,7 +136,7 @@ func TestBuildPostgresURI(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildPostgresURI(&tc.config)
+			got := buildPostgresURI(&tc.config, tc.config.SSLMode)
 			if got != tc.want {
 				t.Errorf("buildPostgresURI() = %q, want %q", got, tc.want)
 			}
@@ -155,6 +155,7 @@ func TestClassifyDBError(t *testing.T) {
 		{"WRONGPASS invalid username-password pair", "auth"},
 		{"failed SASL auth: authentication failed", "auth"},
 		{"tls: failed to verify certificate", "tls"},
+		{"tls: failed to verify certificate: x509: certificate signed by unknown authority", "tls"},
 		{"dial tcp 127.0.0.1:5432: connect: connection refused", "connect"},
 		{"ssrf_blocked: ip 127.0.0.1 not allowed", "ssrf_blocked"},
 		{"something odd", "check"},

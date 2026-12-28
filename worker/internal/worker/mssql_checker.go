@@ -238,6 +238,12 @@ func buildMSSQLConfig(config *models.MSSQLMonitorConfig) (msdsn.Config, error) {
 		return msdsn.Config{}, errors.New(`connection_string parameter "change password" changes the login's password; a monitor only logs in`)
 	}
 
+	if usingConnString && config.TLSEnabled != nil && *config.TLSEnabled {
+		if err := requireMSSQLEncryption(&cfg); err != nil {
+			return msdsn.Config{}, err
+		}
+	}
+
 	skipVerify := config.TLSSkipVerify != nil && *config.TLSSkipVerify
 	hasCA := pemValue(config.TLSCAPem) != ""
 	if cfg.TLSConfig == nil {
@@ -264,6 +270,26 @@ func buildMSSQLConfig(config *models.MSSQLMonitorConfig) (msdsn.Config, error) {
 	}
 	cfg.TLSConfig = patched
 	return cfg, nil
+}
+
+// requireMSSQLEncryption applies tls_enabled to a parsed connection string:
+// without an encrypt parameter the connection becomes what encrypt=true gives
+// (TrustServerCertificate, when the string sets it, stands; its default is
+// then to verify). The driver's reading of the parameters decides, behind the
+// scan in Validate.
+func requireMSSQLEncryption(cfg *msdsn.Config) error {
+	if _, named := cfg.Parameters[msdsn.Encrypt]; named {
+		if !mssqlRecordsTLS(*cfg) {
+			return models.ErrMSSQLTLSContradiction
+		}
+		return nil
+	}
+	cfg.Encryption = msdsn.EncryptionRequired
+	if _, named := cfg.Parameters[msdsn.TrustServerCertificate]; !named {
+		cfg.TrustServerCertificate = false
+		cfg.TLSConfig.InsecureSkipVerify = false
+	}
+	return nil
 }
 
 // mssqlURLFromFields renders the discrete fields as a sqlserver:// URL for

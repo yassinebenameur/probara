@@ -106,6 +106,9 @@ func classifyDBError(err error) string {
 		return "timeout"
 	case strings.Contains(errStr, "no such host"), strings.Contains(errStr, "dns"):
 		return "dns"
+	// Before auth: "certificate signed by unknown authority" is not a login.
+	case strings.Contains(errStr, "x509:"):
+		return "tls"
 	case strings.Contains(errStr, "authentication"), strings.Contains(errStr, "auth"),
 		strings.Contains(errStr, "password"), strings.Contains(errStr, "wrongpass"),
 		strings.Contains(errStr, "noauth"), strings.Contains(errStr, "permission denied"):

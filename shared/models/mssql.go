@@ -31,7 +31,7 @@ type MSSQLMonitorConfig struct {
 	Username         string `json:"username,omitempty"`
 	Password         string `json:"password,omitempty"`
 	TLSEnabled       *bool  `json:"tls_enabled,omitempty"`
-	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // also applies on top of an encrypted connection string
+	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // both also apply on top of a connection string
 	DBTLSConfig
 	Query *string `json:"query,omitempty"` // optional assertion: must return >= 1 row
 	// QueryValueOp/QueryValue assert on the first column of the query's first
@@ -66,6 +66,13 @@ func (c MSSQLMonitorConfig) validate(connectionStringKnown bool) error {
 	if strings.TrimSpace(mssqlOptionalString(c.TLSClientCertPem)) != "" || strings.TrimSpace(mssqlOptionalString(c.TLSClientKeyPem)) != "" {
 		return fmt.Errorf("SQL Server does not use client certificates; remove tls_client_cert_pem and tls_client_key_pem")
 	}
+	var tls mssqlConnectionStringTLS
+	if connectionStringKnown {
+		tls = mssqlReadConnectionStringTLS(cs)
+	}
+	if c.requestsTLSOverConnectionString() && tls.off {
+		return ErrMSSQLTLSContradiction
+	}
 	// A CA only means something when the certificate is verified; otherwise
 	// the form would show certificates as configured while nothing checks
 	// them.
@@ -78,11 +85,51 @@ func (c MSSQLMonitorConfig) validate(connectionStringKnown bool) error {
 			if c.TLSEnabled == nil || !*c.TLSEnabled {
 				return fmt.Errorf("tls_ca_pem requires tls_enabled")
 			}
+		case c.requestsTLSOverConnectionString() && !tls.named && !tls.trusted:
+			// tls_enabled supplies the encrypt=true the string leaves out.
 		case connectionStringKnown && !MSSQLConnectionStringVerifiesCertificate(cs):
 			return fmt.Errorf("tls_ca_pem requires a connection string that encrypts and verifies the certificate: set encrypt=true (or strict) and leave TrustServerCertificate off")
 		}
 	}
 	return nil
+}
+
+// requestsTLSOverConnectionString reports whether tls_enabled is set next to
+// a connection string. Where the string has no encrypt parameter it then
+// means encrypt=true, verified unless the string sets TrustServerCertificate
+// or tls_skip_verify is on; where the string turns encryption off it is
+// ErrMSSQLTLSContradiction.
+func (c MSSQLMonitorConfig) requestsTLSOverConnectionString() bool {
+	return boolSet(c.TLSEnabled) && strings.TrimSpace(c.ConnectionString) != ""
+}
+
+// mssqlConnectionStringTLS is what a connection string says about TLS:
+// whether it has an encrypt parameter, whether one turns encryption off
+// (disable, or false and its synonyms: login packet only), and whether it
+// sets TrustServerCertificate.
+type mssqlConnectionStringTLS struct {
+	named, off, trusted bool
+}
+
+func mssqlReadConnectionStringTLS(cs string) mssqlConnectionStringTLS {
+	var out mssqlConnectionStringTLS
+	for _, pair := range mssqlConnectionStringPairs(cs) {
+		switch pair.key {
+		case "encrypt":
+			out.named = true
+			switch pair.value {
+			case "disable", "optional", "no", "0", "f", "false":
+				out.off = true
+			}
+		case "trustservercertificate":
+			switch pair.value {
+			case "false", "no", "0", "f":
+			default:
+				out.trusted = true
+			}
+		}
+	}
+	return out
 }
 
 // mssqlConnectionStringPair is one key=value candidate found in a connection

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -159,9 +160,18 @@ func mysqlValueString(v any) string {
 	}
 }
 
+// errMySQLConnectionStringUnparsable is the only parse failure a check
+// reports for a connection string: url.Parse quotes the whole string, and the
+// driver quotes values from it.
+var errMySQLConnectionStringUnparsable = errors.New("invalid connection_string: connection string could not be parsed")
+
 // buildMySQLConfig assembles a mysql.Config from either a connection string
-// (mysql:// URI or native go-sql-driver DSN) or the discrete fields.
+// (mysql:// URI or native go-sql-driver DSN) or the discrete fields. TLS asked
+// for by the fields (config.RequestsTLS) applies to both.
 func buildMySQLConfig(config *models.MySQLMonitorConfig) (*mysql.Config, error) {
+	if err := config.ValidateTLS(); err != nil {
+		return nil, err
+	}
 	if cs := strings.TrimSpace(config.ConnectionString); cs != "" {
 		var cfg *mysql.Config
 		var err error
@@ -171,12 +181,20 @@ func buildMySQLConfig(config *models.MySQLMonitorConfig) (*mysql.Config, error) 
 			cfg, err = mysql.ParseDSN(cs)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("invalid connection_string: %w", err)
+			return nil, errMySQLConnectionStringUnparsable
 		}
 		if cfg.Net != "" && cfg.Net != "tcp" {
-			return nil, fmt.Errorf("only tcp connections are supported (got %q)", cfg.Net)
+			return nil, errors.New("invalid connection_string: only tcp connections are supported")
 		}
-		if config.TLSSkipVerify != nil && *config.TLSSkipVerify && cfg.TLS == nil {
+		if config.RequestsTLS() {
+			// The string's tls=true and tls=skip-verify stand; without TLS,
+			// or with the opportunistic tls=preferred, the connection becomes
+			// what tls=true gives. Never a plaintext fallback.
+			if cfg.TLS == nil || cfg.TLSConfig == "preferred" {
+				cfg.TLS = &tls.Config{ServerName: hostOnly(cfg.Addr)}
+			}
+			cfg.AllowFallbackToPlaintext = false
+		} else if config.TLSSkipVerify != nil && *config.TLSSkipVerify && cfg.TLS == nil {
 			cfg.TLS = &tls.Config{InsecureSkipVerify: true}
 		}
 		return cfg, nil
@@ -191,7 +209,7 @@ func buildMySQLConfig(config *models.MySQLMonitorConfig) (*mysql.Config, error) 
 	cfg.User = config.Username
 	cfg.Passwd = config.Password
 	cfg.DBName = config.Database
-	if config.TLSEnabled != nil && *config.TLSEnabled {
+	if config.RequestsTLS() {
 		cfg.TLS = &tls.Config{ServerName: config.Host}
 	}
 	return cfg, nil

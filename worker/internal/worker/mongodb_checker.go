@@ -43,50 +43,9 @@ func (c *MongoDBChecker) Check(ctx context.Context, configRaw json.RawMessage, t
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	opts := options.Client()
-	if config.ConnectionString != "" {
-		opts.ApplyURI(config.ConnectionString)
-	} else {
-		port := config.Port
-		if port == 0 {
-			port = 27017
-		}
-		opts.SetHosts([]string{net.JoinHostPort(config.Host, strconv.Itoa(port))})
-		if config.ReplicaSet != "" {
-			// Replica-set mode: discover the topology from the seed host and
-			// assert a reachable primary (the set can serve writes).
-			opts.SetReplicaSet(config.ReplicaSet)
-		} else {
-			// Direct connection: probe the configured host, not whatever
-			// topology it advertises.
-			opts.SetDirect(true)
-		}
-		if config.Username != "" {
-			authSource := config.AuthSource
-			if authSource == "" {
-				authSource = "admin"
-			}
-			opts.SetAuth(options.Credential{
-				Username:   config.Username,
-				Password:   config.Password,
-				AuthSource: authSource,
-			})
-		}
-		if config.TLSEnabled != nil && *config.TLSEnabled {
-			opts.SetTLSConfig(&tls.Config{ServerName: config.Host})
-		}
-	}
-
-	tlsCfg, err := applyDBTLSMaterial(opts.TLSConfig, config.DBTLSConfig, config.Host)
+	opts, err := buildMongoDBOptions(&config)
 	if err != nil {
 		return dbErrorResult("config", err, nil)
-	}
-	if tlsCfg != nil {
-		opts.SetTLSConfig(tlsCfg)
-	}
-
-	if config.TLSSkipVerify != nil && *config.TLSSkipVerify && opts.TLSConfig != nil {
-		opts.TLSConfig.InsecureSkipVerify = true
 	}
 
 	// The driver never exposes its connections, so the server certificate is
@@ -173,4 +132,67 @@ func (c *MongoDBChecker) Check(ctx context.Context, configRaw json.RawMessage, t
 	}
 
 	return mongoFinishResult(config, metrics, latencyMs)
+}
+
+// buildMongoDBOptions assembles the driver options, TLS included, from either
+// a connection string or the discrete fields. TLS asked for by the fields
+// (config.RequestsTLS) applies to both. A connection string the driver cannot
+// parse fails at connect time, with a message that never quotes it.
+func buildMongoDBOptions(config *models.MongoDBMonitorConfig) (*options.ClientOptions, error) {
+	if err := config.ValidateTLS(); err != nil {
+		return nil, err
+	}
+
+	opts := options.Client()
+	// The name verified in connection-string mode is left to the driver: each
+	// member's own host, never a leftover host field.
+	serverName := ""
+	if config.ConnectionString != "" {
+		opts.ApplyURI(config.ConnectionString)
+	} else {
+		port := config.Port
+		if port == 0 {
+			port = 27017
+		}
+		opts.SetHosts([]string{net.JoinHostPort(config.Host, strconv.Itoa(port))})
+		if config.ReplicaSet != "" {
+			// Replica-set mode: discover the topology from the seed host and
+			// assert a reachable primary (the set can serve writes).
+			opts.SetReplicaSet(config.ReplicaSet)
+		} else {
+			// Direct connection: probe the configured host, not whatever
+			// topology it advertises.
+			opts.SetDirect(true)
+		}
+		if config.Username != "" {
+			authSource := config.AuthSource
+			if authSource == "" {
+				authSource = "admin"
+			}
+			opts.SetAuth(options.Credential{
+				Username:   config.Username,
+				Password:   config.Password,
+				AuthSource: authSource,
+			})
+		}
+		serverName = config.Host
+	}
+
+	// An SRV or tls=true string has a TLS config already, with its own
+	// tlsInsecure applied.
+	if config.RequestsTLS() && opts.TLSConfig == nil {
+		opts.SetTLSConfig(&tls.Config{ServerName: serverName, InsecureSkipVerify: config.ConnectionStringSkipsVerify()})
+	}
+	tlsCfg, err := applyDBTLSMaterial(opts.TLSConfig, config.DBTLSConfig, serverName)
+	if err != nil {
+		return nil, err
+	}
+	if tlsCfg != nil {
+		opts.SetTLSConfig(tlsCfg)
+	}
+
+	if config.TLSSkipVerify != nil && *config.TLSSkipVerify && opts.TLSConfig != nil {
+		opts.TLSConfig.InsecureSkipVerify = true
+	}
+	return opts, nil
 }

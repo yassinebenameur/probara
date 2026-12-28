@@ -235,7 +235,7 @@ type PostgresMonitorConfig struct {
 	Database         string `json:"database,omitempty"` // default "postgres"
 	Username         string `json:"username,omitempty"`
 	Password         string `json:"password,omitempty"`
-	SSLMode          string `json:"ssl_mode,omitempty"` // disable | require | verify-full (default: prefer)
+	SSLMode          string `json:"ssl_mode,omitempty"` // disable | require | verify-full (default: prefer); see EffectiveSSLMode
 	DBTLSConfig
 	Query *string `json:"query,omitempty"` // optional assertion: must return >= 1 row
 	// QueryValueOp/QueryValue assert on the first column of the query's first
@@ -259,7 +259,7 @@ type MongoDBMonitorConfig struct {
 	Password         string `json:"password,omitempty"`
 	AuthSource       string `json:"auth_source,omitempty"` // default "admin"
 	TLSEnabled       *bool  `json:"tls_enabled,omitempty"`
-	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // also applies on top of a tls=true URI
+	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // both also apply on top of a connection string
 	DBTLSConfig
 	// ReplicaSet switches from a direct single-node probe to replica-set
 	// monitoring: the driver discovers the topology and the ping asserts a
@@ -298,7 +298,7 @@ type MySQLMonitorConfig struct {
 	Username         string `json:"username,omitempty"`
 	Password         string `json:"password,omitempty"`
 	TLSEnabled       *bool  `json:"tls_enabled,omitempty"`
-	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // also applies on top of a tls-enabled URI/DSN
+	TLSSkipVerify    *bool  `json:"tls_skip_verify,omitempty"` // both also apply on top of a connection string
 	DBTLSConfig
 	Query *string `json:"query,omitempty"` // optional assertion: must return >= 1 row
 	// QueryValueOp/QueryValue assert on the first column of the query's first
