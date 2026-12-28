@@ -326,6 +326,55 @@ func TestEvaluateDomainExpiryCountsRoundsNotRows(t *testing.T) {
 	}
 }
 
+// Rounds are told apart by the gap between rows, not by the clock: one round
+// whose rows fall on both sides of a 600 s boundary is still one round, and a
+// row more than domainRoundSeconds after the previous one is a second round.
+func TestEvaluateDomainExpiryRoundsAcrossClockBoundary(t *testing.T) {
+	ctx := context.Background()
+	dbClient, cleanup := testutil.SetupPostgresDB(ctx, t)
+	defer cleanup()
+	tenantID := testutil.InsertTenant(ctx, t, dbClient, "alerter")
+	alerter := newHostMetricAlerter(dbClient)
+	const round = domainRoundSeconds * time.Second
+	boundary := time.Now().UTC().Add(-3 * time.Hour).Truncate(round)
+
+	cases := []struct {
+		name    string
+		offsets []time.Duration // from the boundary
+		rounds  int
+	}{
+		{"one round across the boundary", []time.Duration{-time.Second, time.Second}, 1},
+		{"last row exactly on the boundary", []time.Duration{-20 * time.Second, 0}, 1},
+		{"rows spread over a round", []time.Duration{-5 * time.Minute, -time.Second, 4 * time.Minute, 9 * time.Minute}, 1},
+		{"a gap of exactly the limit", []time.Duration{0, round}, 1},
+		{"a gap just over the limit", []time.Duration{0, round + time.Second}, 2},
+		{"two rounds an hour apart, each across a boundary", []time.Duration{-time.Second, time.Second, time.Hour - time.Second, time.Hour + time.Second}, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			monitorID := insertDomainMonitor(ctx, t, dbClient, tenantID, `{"domain":"example.fr"}`)
+			for _, offset := range tc.offsets {
+				insertDomainResult(ctx, t, dbClient, tenantID, monitorID, boundary.Add(offset), "success", unknownExpiry)
+			}
+			observations, err := alerter.loadDomainObservations(ctx, []uuid.UUID{monitorID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := observations[monitorID].unknownRounds; got != tc.rounds {
+				t.Fatalf("rounds = %d, want %d", got, tc.rounds)
+			}
+			evaluateDomain(ctx, t, alerter)
+			wantAlerts := 0
+			if tc.rounds >= domainExpiryUnknownAfter {
+				wantAlerts = 1
+			}
+			if got := domainAlerts(ctx, t, dbClient, monitorID); len(got) != wantAlerts {
+				t.Fatalf("alerts = %+v, want %d", got, wantAlerts)
+			}
+		})
+	}
+}
+
 // A registry that never publishes a date: "expiry unknown" is its normal
 // state, so no alert opens, and one opened before resolves.
 func TestEvaluateDomainExpiryNoDateRegistry(t *testing.T) {
