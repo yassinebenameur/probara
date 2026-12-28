@@ -1,3 +1,10 @@
+## [2.2.1-alpha.1](https://github.com/yassinebenameur/probara/compare/v2.2.0...v2.2.1-alpha.1) (2026-12-28)
+
+### Bug Fixes
+
+* **locations:** include queue names in generated worker commands ([5a8e116](https://github.com/yassinebenameur/probara/commit/5a8e116ce623984dd01807f836b4d0dccafcd4cd))
+* **security:** keep the nats login out of logs and errors ([9b7aaeb](https://github.com/yassinebenameur/probara/commit/9b7aaebd9805b892fcf5e4dfe6363813a1134729))
+
 # [2.2.0](https://github.com/yassinebenameur/probara/compare/v2.1.0...v2.2.0) (2026-12-22)
 
 ### Bug Fixes
