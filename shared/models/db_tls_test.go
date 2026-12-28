@@ -70,6 +70,9 @@ func TestPostgresEffectiveSSLMode(t *testing.T) {
 		{config: `{"host":"h","ssl_mode":"require"` + pair, want: "require"},
 		{config: `{"host":"h","ssl_mode":"disable"` + ca, err: ErrPostgresTLSDisabled},
 		{config: `{"host":"h","ssl_mode":"disable"` + pair, err: ErrPostgresTLSDisabled},
+		// A key an older form left behind when TLS was turned off.
+		{config: `{"host":"h","ssl_mode":"disable","tls_client_key_pem":"key"`, want: "disable"},
+		{config: `{"host":"h","tls_client_key_pem":"key"`},
 		// Connection string alone: its own mode.
 		{config: uri("")},
 		{config: uri("?sslmode=disable"), want: "disable"},
@@ -96,6 +99,7 @@ func TestPostgresEffectiveSSLMode(t *testing.T) {
 		{config: uri("?sslmode=prefer") + pair, want: "verify-full"},
 		{config: uri("?sslmode=require") + pair, want: "require"},
 		{config: uri("?sslmode=disable") + pair, err: ErrPostgresTLSContradiction},
+		{config: uri("?sslmode=disable") + `,"tls_client_key_pem":"key"`, want: "disable"},
 		{config: uri("?sslmode=disable") + `,"tls_ca_pem":"  "`, want: "disable"},
 	}
 	for _, tc := range cases {

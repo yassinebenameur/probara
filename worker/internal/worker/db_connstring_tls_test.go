@@ -154,6 +154,22 @@ func TestPostgresChecker_FieldModeClientPair(t *testing.T) {
 	}
 }
 
+// Turning TLS off in older forms left the client key stored without its
+// certificate. Such a monitor keeps logging in over plaintext.
+func TestPostgresChecker_LeftoverClientKeyWithTLSOff(t *testing.T) {
+	port, err := strconv.Atoi(portOf(t, startFakePostgres(t, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := NewPostgresChecker(false, nil).Check(context.Background(), redisConfig(t, map[string]any{
+		"host": "localhost", "port": port, "username": "probe", "password": "pw",
+		"ssl_mode": "disable", "tls_client_key_pem": "leftover",
+	}), 5)
+	if res.Status != "success" {
+		t.Fatalf("status %q (%s), want success", res.Status, errText(res.ErrorMessage))
+	}
+}
+
 // Every host of a multi-host string is held to the mode, not only the first.
 func TestBuildPostgresConfig_MultiHost(t *testing.T) {
 	cfg, err := buildPostgresConfig(&models.PostgresMonitorConfig{

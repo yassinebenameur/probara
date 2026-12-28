@@ -77,11 +77,17 @@ func (c PostgresMonitorConfig) EffectiveSSLMode() (string, error) {
 		return "", ErrPostgresSSLMode
 	}
 	named := PostgresConnectionStringSSLMode(c.ConnectionString)
+	hasCA := c.TLSCAPem != nil && strings.TrimSpace(*c.TLSCAPem) != ""
+	hasCert := c.TLSClientCertPem != nil && strings.TrimSpace(*c.TLSClientCertPem) != ""
+	// A key without its certificate asks for nothing: older forms left one
+	// stored when TLS was turned off, and such a monitor must keep passing.
+	// Where TLS is attempted, the worker still refuses the incomplete pair.
+	material := hasCA || hasCert
 	switch {
-	case c.SSLMode == "disable" && c.HasMaterial():
+	case c.SSLMode == "disable" && material:
 		return "", ErrPostgresTLSDisabled
 	case c.SSLMode == "disable" && PostgresSSLModeRequiresTLS(named),
-		named == "disable" && (PostgresSSLModeRequiresTLS(c.SSLMode) || c.HasMaterial()):
+		named == "disable" && (PostgresSSLModeRequiresTLS(c.SSLMode) || material):
 		return "", ErrPostgresTLSContradiction
 	}
 
@@ -89,11 +95,10 @@ func (c PostgresMonitorConfig) EffectiveSSLMode() (string, error) {
 	if named == "" || (c.SSLMode != "" && postgresSSLModeRank[c.SSLMode] > postgresSSLModeRank[named]) {
 		mode = c.SSLMode
 	}
-	hasCA := c.TLSCAPem != nil && strings.TrimSpace(*c.TLSCAPem) != ""
 	switch {
 	case hasCA && postgresSSLModeRank[mode] < postgresSSLModeRank["verify-ca"]:
 		mode = "verify-full"
-	case c.HasMaterial() && !PostgresSSLModeRequiresTLS(mode):
+	case material && !PostgresSSLModeRequiresTLS(mode):
 		mode = "verify-full"
 		if c.ConnectionString == "" {
 			mode = "require"
