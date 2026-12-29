@@ -1,3 +1,13 @@
+## [2.2.1-alpha.2](https://github.com/yassinebenameur/probara/compare/v2.2.1-alpha.1...v2.2.1-alpha.2) (2026-12-29)
+
+### Bug Fixes
+
+* **alerter:** count domain expiry rounds by gap so one round cannot count twice ([9692107](https://github.com/yassinebenameur/probara/commit/96921075a139768d9ce2529c5bd0afcbf9ec15f0))
+* **monitors:** apply database TLS settings next to a connection string ([6c4b97e](https://github.com/yassinebenameur/probara/commit/6c4b97ec9a8997a8565c88c352242b37de020b9d))
+* **monitors:** ignore a leftover client key when a postgres check has TLS off ([997b925](https://github.com/yassinebenameur/probara/commit/997b925d6f3eee4b3a1a0ce27d7ec577e6fd06b7))
+* **nats:** keep reconnecting when a login is refused for a while ([2c7df27](https://github.com/yassinebenameur/probara/commit/2c7df274afd8037cb244ec1af08399c0451f9436))
+* **worker:** keep a private-location worker running until its first job ([323ab6f](https://github.com/yassinebenameur/probara/commit/323ab6fd99b4156189ba0d6984e63b5cf830c7ec))
+
 ## [2.2.1-alpha.1](https://github.com/yassinebenameur/probara/compare/v2.2.0...v2.2.1-alpha.1) (2026-12-28)
 
 ### Bug Fixes
