@@ -91,6 +91,9 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 	checkCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// NewClient connects lazily; the blocking dial is what tells a failure to
+	// connect from a failed RPC, with its own latency.
+	//lint:ignore SA1019 the blocking dial is deliberate and supported throughout gRPC 1.x
 	dialOptions := []grpc.DialOption{grpc.WithBlock()}
 	if useTLS {
 		tlsCfg := &tls.Config{RootCAs: grpcRootCAs}
@@ -108,6 +111,7 @@ func (c *GRPCChecker) Check(ctx context.Context, configRaw json.RawMessage, time
 	}
 
 	startTime := time.Now()
+	//lint:ignore SA1019 the blocking dial is deliberate, see dialOptions
 	conn, err := grpc.DialContext(checkCtx, target, dialOptions...)
 	latencyMs := time.Since(startTime).Milliseconds()
 	if err != nil {

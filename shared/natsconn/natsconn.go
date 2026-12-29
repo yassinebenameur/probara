@@ -42,6 +42,11 @@ func baseOptions() []nats.Option {
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(2 * time.Second),
+		// Without it nats.go closes the connection for good when a server
+		// refuses the login twice in a row, whatever MaxReconnects says. A
+		// location worker logs in through the API's auth callout and again
+		// every hour, so a short API or database outage would do that.
+		nats.IgnoreAuthErrorAbort(),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			log.Printf("nats: disconnected: %v", err)
 		}),

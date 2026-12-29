@@ -25,7 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The merge base needs history, but a name-only diff needs no blobs.
+          # The merge base and a push's previous head need history, but a
+          # name-only diff needs no blobs.
           fetch-depth: 0
           filter: blob:none
           lfs: false
@@ -33,9 +34,10 @@ jobs:
         id: changes
         env:
           CI_EVENT: ${{ github.event_name }}
-          CI_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_REF: ${{ github.ref }}
+          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python3 .github/workflows/scripts/ci.py changes --event "$CI_EVENT" --base "$CI_BASE" --head "$CI_HEAD"
+        run: python3 .github/workflows/scripts/ci.py changes --event "$CI_EVENT" --ref "$CI_REF" --base "$CI_BASE" --head "$CI_HEAD"
 
   go-format:
     # Preserve the existing check name for branch protection.
@@ -52,6 +54,7 @@ jobs:
           cache-dependency-path: go.sum
       - run: make fmt
       - run: go vet ./...
+      - run: make staticcheck
       - name: Check CI selection and reporting
         run: python3 -m unittest discover -s .github/workflows/scripts -p 'test_[cs]*.py' -v
 
@@ -291,8 +294,9 @@ jobs:
     steps:
       # The only job here that needs Git LFS: the committed decision heads
       # (ai-service/artifacts/*/head.safetensors, the sole LFS pattern).
-      # LFS bandwidth is metered and this job runs on every push, so the
-      # objects are cached by their oids and pulled only when a head changes.
+      # LFS bandwidth is metered and this job runs on every push to main and
+      # many others, so the objects are cached by their oids and pulled only
+      # when a head changes.
       - name: Checkout code
         uses: actions/checkout@v7
         with:

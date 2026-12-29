@@ -1347,12 +1347,14 @@ func TestSIPMedia_Timeline(t *testing.T) {
 			requireWarning(t, m, "too short to measure")
 			requireMediaStatus(t, media, sipMediaTruncated, "")
 		},
-		// 2.2 s in: the audio assertion holds, quality thresholds do not.
+		// 1.9 s in, a window of 1.4 s after the warm-up: the audio assertion
+		// holds (from 1 s), quality thresholds (from 2 s) do not. A loaded
+		// runner has 0.4 s to spare one way and 0.6 s the other.
 		"callee hangs up before the quality window": func(t *testing.T) {
 			peer := startMediaPeer(t, "127.0.0.1")
 			u := startFakeUAS(t, "udp", mediaUAS{sdp: pcmuAnswer(peer), answered: func(u *fakeUAS, invite string) {
 				peer.stream(probeMediaAddr(t, invite), lossyStream())
-				u.sendAfter(2200*time.Millisecond, uasBye(invite, "srv1", ""))
+				u.sendAfter(1900*time.Millisecond, uasBye(invite, "srv1", ""))
 			}}.handler())
 			result, m, media := runMediaCall(t, context.Background(), newInviteTestChecker(), mediaCallConfig(u, 3000, map[string]any{"expect": "audio", "max_loss_pct": 1}, nil))
 			requireStatus(t, result, "success")

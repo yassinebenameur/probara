@@ -28,11 +28,17 @@ func validateDBHostPort(host string, port int) error {
 	return nil
 }
 
+// isStoredSecret reports whether a submitted value stands for a stored one
+// that cannot be read here: the mask, or a ciphertext envelope.
+func isStoredSecret(v string) bool {
+	return v == secrets.MaskedSecret || secrets.LooksLikeEnvelope(v)
+}
+
 // validateDBConnectionString checks a URI-style connection string against the
 // schemes valid for the monitor type. The masked placeholder and ciphertext
 // envelopes pass through: they stand for an already-validated stored value.
 func validateDBConnectionString(cs string, schemes ...string) error {
-	if cs == secrets.MaskedSecret || secrets.LooksLikeEnvelope(cs) {
+	if isStoredSecret(cs) {
 		return nil
 	}
 	u, err := url.Parse(cs)
@@ -190,8 +196,12 @@ func (v *PostgresConfigValidator) ValidateConfig(configRaw json.RawMessage) erro
 	if err := validateDBTLSMaterial(config.DBTLSConfig); err != nil {
 		return err
 	}
-	if pemFieldValue(config.TLSCAPem) != "" && config.SSLMode == "disable" {
-		return fmt.Errorf("tls_ca_pem requires ssl_mode require or verify-full")
+	if isStoredSecret(config.ConnectionString) {
+		// Its content cannot be read here; the worker checks it decrypted.
+		config.ConnectionString = ""
+	}
+	if _, err := config.EffectiveSSLMode(); err != nil {
+		return err
 	}
 
 	return validateLatencyThresholds(config.MaxLatencyMs, config.WarnLatencyMs)
@@ -237,6 +247,12 @@ func (v *MongoDBConfigValidator) ValidateConfig(configRaw json.RawMessage) error
 	if hasDBTLSMaterial(config.DBTLSConfig) && config.ConnectionString == "" &&
 		(config.TLSEnabled == nil || !*config.TLSEnabled) {
 		return fmt.Errorf("tls certificates require tls_enabled")
+	}
+
+	if !isStoredSecret(config.ConnectionString) {
+		if err := config.ValidateTLS(); err != nil {
+			return err
+		}
 	}
 
 	// Replication-lag thresholds are only meaningful when the replication
@@ -310,6 +326,11 @@ func (v *MySQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 		(config.TLSEnabled == nil || !*config.TLSEnabled) {
 		return fmt.Errorf("tls certificates require tls_enabled")
 	}
+	if !isStoredSecret(config.ConnectionString) {
+		if err := config.ValidateTLS(); err != nil {
+			return err
+		}
+	}
 
 	return validateLatencyThresholds(config.MaxLatencyMs, config.WarnLatencyMs)
 }
@@ -326,7 +347,7 @@ func (v *MSSQLConfigValidator) ValidateConfig(configRaw json.RawMessage) error {
 	// A stored connection string arrives as "***" or as its ciphertext
 	// envelope; its content cannot be read here, so only the rules that do
 	// not need it apply (the worker validates the decrypted value).
-	storedConnectionString := config.ConnectionString == secrets.MaskedSecret || secrets.LooksLikeEnvelope(config.ConnectionString)
+	storedConnectionString := isStoredSecret(config.ConnectionString)
 	if config.ConnectionString != "" {
 		// The driver also accepts ADO (server=…;user id=…) and odbc:
 		// connection strings; only the sqlserver:// form is a URI, and

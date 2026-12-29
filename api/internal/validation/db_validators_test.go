@@ -253,3 +253,39 @@ func TestWebSocketConfigValidator(t *testing.T) {
 		{"invalid json", `{`, true},
 	})
 }
+
+// TLS fields that contradict the connection string are refused on save; a
+// stored connection string cannot be read, so the worker decides then.
+func TestDBValidators_TLSFieldsWithConnectionString(t *testing.T) {
+	const ca = `"tls_ca_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"`
+	type cases = []struct {
+		name    string
+		config  string
+		wantErr bool
+	}
+	runConfigValidatorCases(t, &PostgresConfigValidator{}, cases{
+		{"ca with sslmode=disable", `{"connection_string":"postgres://u:p@h/db?sslmode=disable",` + ca + `}`, true},
+		{"ca with a DSN's sslmode=disable", `{"connection_string":"host=h sslmode=disable",` + ca + `}`, true},
+		{"ssl_mode require with sslmode=disable", `{"connection_string":"postgres://h/db?sslmode=disable","ssl_mode":"require"}`, true},
+		{"ca with sslmode=require", `{"connection_string":"postgres://h/db?sslmode=require",` + ca + `}`, false},
+		{"ca with a masked string", `{"connection_string":"***",` + ca + `}`, false},
+		{"ca with ssl_mode disable", `{"host":"h","username":"u","ssl_mode":"disable",` + ca + `}`, true},
+		{"sslmode=disable alone", `{"connection_string":"postgres://h/db?sslmode=disable"}`, false},
+	})
+	runConfigValidatorCases(t, &MySQLConfigValidator{}, cases{
+		{"tls_enabled with tls=false", `{"connection_string":"mysql://u:p@h/db?tls=false","tls_enabled":true}`, true},
+		{"ca with a DSN's tls=false", `{"connection_string":"u:p@tcp(h:3306)/db?tls=false",` + ca + `}`, true},
+		{"tls_enabled with a plain string", `{"connection_string":"mysql://u:p@h/db","tls_enabled":true}`, false},
+		{"tls_enabled with a masked string", `{"connection_string":"***","tls_enabled":true}`, false},
+	})
+	runConfigValidatorCases(t, &MongoDBConfigValidator{}, cases{
+		{"tls_enabled with tls=false", `{"connection_string":"mongodb://h/?tls=false","tls_enabled":true}`, true},
+		{"ca with a plain string", `{"connection_string":"mongodb://h/",` + ca + `}`, false},
+		{"tls_enabled with a masked string", `{"connection_string":"***","tls_enabled":true}`, false},
+	})
+	runConfigValidatorCases(t, &MSSQLConfigValidator{}, cases{
+		{"tls_enabled with encrypt=disable", `{"connection_string":"sqlserver://u@h?encrypt=disable","tls_enabled":true}`, true},
+		{"tls_enabled supplies encryption for the ca", `{"connection_string":"sqlserver://u@h","tls_enabled":true,` + ca + `}`, false},
+		{"tls_enabled with a masked string", `{"connection_string":"***","tls_enabled":true}`, false},
+	})
+}

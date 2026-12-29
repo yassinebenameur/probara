@@ -660,7 +660,6 @@ func (s *Service) updateMonitor(ctx context.Context, tenantID, monitorID uuid.UU
 	if req.IntervalSeconds != nil {
 		setParts = append(setParts, fmt.Sprintf("next_run_at = $%d", argIndex))
 		args = append(args, time.Now())
-		argIndex++
 	}
 
 	if len(setParts) == 0 && req.NotificationChannels == nil && req.Enabled == nil && req.LocationIDs == nil {

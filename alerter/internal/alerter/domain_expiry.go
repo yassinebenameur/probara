@@ -33,6 +33,8 @@ const (
 	// domainRoundSeconds groups result rows into check rounds: the rows of
 	// one dispatch (several locations, a run-now next to a scheduled check)
 	// land within minutes, while scheduled rounds are at least an hour apart.
+	// A row more than this after the previous one starts a new round. The gap
+	// decides, not fixed clock buckets, which a round can straddle.
 	domainRoundSeconds = 600
 )
 
@@ -222,13 +224,18 @@ func (a *Alerter) loadDomainObservations(ctx context.Context, monitorIDs []uuid.
 			LIMIT 1
 		) k ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT COUNT(DISTINCT FLOOR(EXTRACT(EPOCH FROM cr.created_at) / `+fmt.Sprint(domainRoundSeconds)+`)) AS unknown_rounds,
-				(ARRAY_AGG(`+domainexpiry.UnknownReasonSQL(obj)+` ORDER BY cr.created_at DESC))[1] AS unknown_reason
-			FROM check_results cr
-			WHERE cr.monitor_id = m.id
-			  AND cr.result_source = 'monitor'
-			  AND cr.created_at > NOW() - INTERVAL '`+domainExpiryLookbackSQL+`'
-			  AND `+domainexpiry.UnknownReasonSQL(obj)+` IS NOT NULL
+			SELECT COUNT(*) FILTER (WHERE r.previous_at IS NULL
+					OR r.created_at - r.previous_at > INTERVAL '`+fmt.Sprint(domainRoundSeconds)+` seconds') AS unknown_rounds,
+				(ARRAY_AGG(r.reason ORDER BY r.created_at DESC))[1] AS unknown_reason
+			FROM (
+				SELECT cr.created_at, `+domainexpiry.UnknownReasonSQL(obj)+` AS reason,
+					LAG(cr.created_at) OVER (ORDER BY cr.created_at) AS previous_at
+				FROM check_results cr
+				WHERE cr.monitor_id = m.id
+				  AND cr.result_source = 'monitor'
+				  AND cr.created_at > NOW() - INTERVAL '`+domainExpiryLookbackSQL+`'
+				  AND `+domainexpiry.UnknownReasonSQL(obj)+` IS NOT NULL
+			) r
 		) u ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT (`+obj+` ->> 'no_expiry_published') = 'true' AS no_expiry_published

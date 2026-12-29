@@ -256,8 +256,11 @@ when a boundary or messaging contract moves. The rules that are easy to break:
   (`redisDialer`, `TestRedisChecker_TLSAgainstPlaintextFails`). Whether a
   Redis or RabbitMQ check uses TLS is `UsesTLS()` on its shared config
   (`shared/models/db_tls.go`: TLS scheme, `tls_enabled` or pasted material,
-  in either connection mode); amqp091 wraps TLS only for `amqps`, so the
-  checker rewrites the URL (`amqpsURL`). The expiry
+  in either connection mode); for the other databases the same file holds the
+  rule for TLS fields next to a connection string (`EffectiveSSLMode`,
+  `RequestsTLS`, `ValidateTLS`; SQL Server's is in `mssql.go`): never dropped,
+  a contradiction is a config error on both API and worker. amqp091 wraps TLS
+  only for `amqps`, so the checker rewrites the URL (`amqpsURL`). The expiry
   that counts is always the chain's earliest (leaf + presented
   intermediates, never a trust-store root; `chainOf`): `Info.Expiry` in Go,
   `ExpirySQL` in SQL (`TestExpirySQLMatchesExpiry`), never `not_after` alone.
@@ -1579,9 +1582,10 @@ or imported groups come back empty. Any other path that creates groups through
   there: `go build ./...`, then `go test` scoped to what you touched
   (`go test ./api/...`, `go test ./shared/notifications/...`). `make test`
   runs the whole module with `-race` (skipping `scripts/`); `make lint` fails
-  on gofmt drift, `go vet` findings in either build mode, or an
-  integration file missing its build tag. The full api suite takes >2 min — run
-  it in the background.
+  on gofmt drift, `go vet` findings in either build mode, an
+  integration file missing its build tag, or staticcheck findings (version
+  pinned in the `Makefile`, disabled rules in `staticcheck.conf`).
+  The full api suite takes >2 min — run it in the background.
 - Tests sit next to the code; external-service, browser and binary-backed
   cases are `*_integration_test.go` with `//go:build !unit`. Plain `go test`
   and `make test` still run everything; `make test-unit` / `go test -tags=unit`
@@ -1607,6 +1611,11 @@ or imported groups come back empty. Any other path that creates groups through
   The aggregate keeps the required `Go test (main module)` check name.
   `docs/testing.md` documents the suites, intentional optional skips and
   conservative AI checkpoint selection; update it when changing the workflow.
+- `make test-upgrade` and `make test-browser` (`scripts/e2e/`, `web/e2e/`,
+  CI `e2e.yml`) prove upgrades from the last two stable releases and a browser
+  smoke test. A deliberate change to an existing API answer needs an entry in
+  the ignore lists of `scripts/e2e/upgradecheck/seed.go`; a renamed control
+  used by `web/e2e/smoke.spec.ts` changes there too.
 - Web/website: CI runs `npm run lint`, `npx tsc --noEmit` and `npm run build`
   in both (`website/` lint allows no warnings), plus `npm test` in `web/`.
   Run the same in whichever one you touched.

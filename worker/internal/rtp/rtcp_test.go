@@ -275,7 +275,7 @@ func FuzzParseRTCP(f *testing.F) {
 			t.Fatalf("parsed %+v from %d bytes", c, len(b))
 		}
 		for _, rb := range c.Blocks {
-			RoundTrip(uint32(len(b)), rb)
+			_, _ = RoundTrip(uint32(len(b)), rb) // must not panic
 		}
 	})
 }

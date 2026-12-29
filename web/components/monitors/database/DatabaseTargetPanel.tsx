@@ -249,7 +249,9 @@ export default function DatabaseTargetPanel({
                   <option value="require">Require</option>
                   <option value="verify-full">Require + verify certificate</option>
                 </select>
-                <p className="mt-1 text-xs text-slate-500">How to negotiate TLS</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  How to negotiate TLS. A client certificate always requires it; a CA also verifies the server
+                </p>
               </FormField>
             </div>
           )}

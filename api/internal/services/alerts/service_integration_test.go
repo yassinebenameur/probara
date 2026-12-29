@@ -115,21 +115,6 @@ func (f *fakeIncidentAutomation) RecordAlertRecoveryIfNeededTx(ctx context.Conte
 	return nil
 }
 
-func countAlertsForMonitor(ctx context.Context, t *testing.T, dbClient *shareddb.Client, tenantID, monitorID uuid.UUID) int {
-	t.Helper()
-
-	var count int
-	if err := dbClient.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM alerts
-		WHERE tenant_id = $1 AND monitor_id = $2
-	`, tenantID, monitorID).Scan(&count); err != nil {
-		t.Fatalf("count alerts: %v", err)
-	}
-
-	return count
-}
-
 func loadAlertStatus(ctx context.Context, t *testing.T, dbClient *shareddb.Client, alertID uuid.UUID) string {
 	t.Helper()
 
